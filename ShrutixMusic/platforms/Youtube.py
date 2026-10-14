@@ -1,6 +1,8 @@
 import asyncio
+import json
 import os
 import re
+import subprocess
 import time
 from typing import Union
 
@@ -15,13 +17,24 @@ DOWNLOAD_DIR = "downloads"
 AUDIO_EXTENSIONS = ("webm", "m4a", "mp3", "ogg")
 VIDEO_EXTENSIONS = ("mp4", "mkv", "webm")
 
-# How long a failing API stays in cooldown (seconds)
+# API pool tuning
 API_COOLDOWN = 60
-# Consecutive fails before putting API into cooldown
 MAX_CONSECUTIVE_FAILS = 2
-# Network timeouts (seconds)
 CONNECT_TIMEOUT = 8
 READ_TIMEOUT = 20
+STAGGER_DELAY = 3
+
+# Legacy single-API fallback
+LEGACY_API_URL = os.environ.get(
+    "SHRUTI_API_URL", "https://api.shrutibots.in"
+).strip()
+LEGACY_API_KEY = os.environ.get("SHRUTI_API_KEY", "").strip()
+
+# yt-dlp fallback
+COOKIES_FILE = os.environ.get("COOKIES_FILE", "Nand.txt")
+USE_YTDLP_FALLBACK = os.environ.get(
+    "USE_YTDLP_FALLBACK", "true"
+).lower() == "true"
 
 
 def _env_dir(name: str) -> str:
@@ -67,8 +80,37 @@ def time_to_seconds(time):
     return sum(int(x) * 60 ** i for i, x in enumerate(reversed(stringt.split(":"))))
 
 
+async def _verify_audio(file_path) -> bool:
+    """Check karo file mein audio stream hai ya nahi."""
+    if not file_path or not os.path.isfile(file_path):
+        return False
+    if os.path.getsize(file_path) < 1024:
+        return False
+
+    def _probe():
+        try:
+            proc = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-select_streams", "a",
+                    "-show_entries", "stream=codec_type",
+                    "-of", "json",
+                    file_path,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=15,
+            )
+            data = json.loads(proc.stdout.decode() or "{}")
+            return bool(data.get("streams"))
+        except Exception:
+            return False
+
+    return await asyncio.get_event_loop().run_in_executor(None, _probe)
+
+
 # =========================================================
-# Shruti API Pool — rotation + failover + cooldown
+# Shruti API Pool — staggered race
 # =========================================================
 
 class ShrutiAPI:
@@ -98,10 +140,7 @@ class ShrutiAPI:
             self.cooldown_until = time.time() + API_COOLDOWN
 
     def __repr__(self):
-        if self.available:
-            state = "ok"
-        else:
-            state = f"cool({int(self.cooldown_until - time.time())}s)"
+        state = "ok" if self.available else f"cool({int(self.cooldown_until - time.time())}s)"
         return f"<{self.label} {state} ok={self.total_ok}/{self.total_calls}>"
 
 
@@ -125,12 +164,10 @@ class ShrutiAPIPool:
                     label = f"{u} [key{i+1}:{k[:6]}...]"
                     self.apis.append(ShrutiAPI(u, k, label))
 
-        if not self.apis:
-            u = (os.environ.get("SHRUTI_API_URL")
-                 or "https://api.shrutibots.in").strip()
-            k = (os.environ.get("SHRUTI_API_KEY") or "").strip()
-            if u and k:
-                self.apis.append(ShrutiAPI(u, k, f"{u} [legacy]"))
+        if not self.apis and LEGACY_API_URL and LEGACY_API_KEY:
+            self.apis.append(
+                ShrutiAPI(LEGACY_API_URL, LEGACY_API_KEY, f"{LEGACY_API_URL} [legacy]")
+            )
 
         print(f"[ShrutiAPI] Loaded {len(self.apis)} API(s): {self.apis}")
 
@@ -151,7 +188,7 @@ class ShrutiAPIPool:
         if self.apis:
             self._index = (self._index + 1) % len(self.apis)
 
-    async def get_json(self, endpoint: str, params: dict, timeout: int = 25):
+    async def get_json(self, endpoint: str, params: dict, timeout: int = 20):
         if not self.apis:
             return None
         for api in self._ordered():
@@ -181,10 +218,9 @@ class ShrutiAPIPool:
         return None
 
     async def download_to_file(self, endpoint, params, file_path, timeout=90):
+        """Staggered race — pehle 1 API, 3s baad 2nd, 6s baad 3rd..."""
         if not self.apis:
             return False, None
-
-        STAGGER_DELAY = 3
 
         async def _try_one(api):
             p = dict(params)
@@ -254,11 +290,8 @@ class ShrutiAPIPool:
                     for fut in done:
                         try:
                             result = fut.result()
-                            if (
-                                result
-                                and os.path.isfile(result)
-                                and os.path.getsize(result) > 1024
-                            ):
+                            if (result and os.path.isfile(result)
+                                    and os.path.getsize(result) > 1024):
                                 winner = result
                                 break
                         except Exception:
@@ -276,11 +309,8 @@ class ShrutiAPIPool:
                     for fut in done:
                         try:
                             result = fut.result()
-                            if (
-                                result
-                                and os.path.isfile(result)
-                                and os.path.getsize(result) > 1024
-                            ):
+                            if (result and os.path.isfile(result)
+                                    and os.path.getsize(result) > 1024):
                                 winner = result
                                 break
                         except Exception:
@@ -298,11 +328,8 @@ class ShrutiAPIPool:
                 try:
                     if t.done() and not t.cancelled():
                         leftover = t.result()
-                        if (
-                            leftover
-                            and leftover != winner
-                            and os.path.isfile(leftover)
-                        ):
+                        if (leftover and leftover != winner
+                                and os.path.isfile(leftover)):
                             os.remove(leftover)
                 except Exception:
                     pass
@@ -324,7 +351,75 @@ API_POOL = ShrutiAPIPool()
 
 
 # =========================================================
-# Download helpers (audio / video)
+# yt-dlp fallback
+# =========================================================
+
+async def _download_via_ytdlp(video_id: str, audio: bool = True):
+    """API fail hone pe direct yt-dlp se download."""
+    if not video_id or len(video_id) < 3:
+        return None
+
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    ext = "mp3" if audio else "mp4"
+    out_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.{ext}")
+
+    if os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
+        return out_path
+
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "outtmpl": os.path.join(DOWNLOAD_DIR, f"{video_id}.%(ext)s"),
+        "format": "bestaudio/best" if audio else "best[height<=480]/best",
+        "retries": 3,
+        "socket_timeout": 30,
+        "nocheckcertificate": True,
+        "prefer_ffmpeg": True,
+    }
+
+    if os.path.isfile(COOKIES_FILE):
+        ydl_opts["cookiefile"] = COOKIES_FILE
+
+    if audio:
+        ydl_opts["postprocessors"] = [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "192",
+            }
+        ]
+
+    def _run():
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+            return True
+        except Exception as e:
+            print(f"[yt-dlp fallback] {video_id}: {e}")
+            return False
+
+    loop = asyncio.get_event_loop()
+    ok = await loop.run_in_executor(None, _run)
+    if not ok:
+        return None
+
+    if os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
+        return out_path
+
+    # Post-processor ke baad extension badal jata hai
+    for candidate in os.listdir(DOWNLOAD_DIR):
+        if candidate.startswith(video_id + "."):
+            path = os.path.join(DOWNLOAD_DIR, candidate)
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+    return None
+
+
+# =========================================================
+# Download helpers
 # =========================================================
 
 async def _download_media(link: str, kind: str, timeout: int) -> str:
@@ -342,8 +437,10 @@ async def _download_media(link: str, kind: str, timeout: int) -> str:
             return found
 
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.{'mp3' if is_audio else 'mp4'}")
-    if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+    file_path = os.path.join(
+        DOWNLOAD_DIR, f"{video_id}.{'mp3' if is_audio else 'mp4'}"
+    )
+    if os.path.isfile(file_path) and os.path.getsize(file_path) > 0:
         return file_path
 
     target = file_path
@@ -352,21 +449,38 @@ async def _download_media(link: str, kind: str, timeout: int) -> str:
         ext = "mp3" if is_audio else "mp4"
         target = os.path.join(external, f"{video_id}.{ext}")
 
-    ok, api_used = await API_POOL.download_to_file(
+    # Step 1: API pool try karo
+    ok, _api = await API_POOL.download_to_file(
         "/download",
         {"url": video_id, "type": kind},
         target,
         timeout=timeout,
     )
-    if not ok:
-        return None
 
-    if external:
-        found = _find_external(external, video_id, extensions)
-        if found:
-            return found
-    if os.path.isfile(target) and os.path.getsize(target) > 0:
-        return target
+    if ok:
+        if external:
+            found = _find_external(external, video_id, extensions)
+            if found:
+                return found
+        if os.path.isfile(target) and os.path.getsize(target) > 0:
+            # Audio verify karo
+            if is_audio and not await _verify_audio(target):
+                try:
+                    os.remove(target)
+                except Exception:
+                    pass
+                print(f"[API] File has no audio: {video_id}, trying yt-dlp")
+                ok = False
+            else:
+                return target
+
+    # Step 2: API fail ya audio nahi mila → yt-dlp fallback
+    if not ok and USE_YTDLP_FALLBACK:
+        print(f"[Fallback] yt-dlp for {video_id}")
+        fallback = await _download_via_ytdlp(video_id, audio=is_audio)
+        if fallback:
+            return fallback
+
     return None
 
 
@@ -379,7 +493,7 @@ async def download_video(link: str) -> str:
 
 
 # =========================================================
-# Autoplay (multi-API, keeps seed_id support)
+# Autoplay
 # =========================================================
 
 AUTOPLAY_REQUEST_TIMEOUT = 20
@@ -402,11 +516,7 @@ async def get_autoplay(
         params["seed_id"] = seed_id
 
     for attempt in range(retries):
-        data = await API_POOL.get_json(
-            "/autoplay",
-            params,
-            timeout=timeout,
-        )
+        data = await API_POOL.get_json("/autoplay", params, timeout=timeout)
         if isinstance(data, dict):
             tracks = data.get("tracks") or []
             if tracks:
@@ -417,7 +527,7 @@ async def get_autoplay(
 
 
 # =========================================================
-# YouTubeAPI — same interface as before
+# YouTubeAPI — same public interface
 # =========================================================
 
 class YouTubeAPI:
@@ -550,6 +660,8 @@ class YouTubeAPI:
         if "&" in link:
             link = link.split("&")[0]
         ytdl_opts = {"quiet": True}
+        if os.path.isfile(COOKIES_FILE):
+            ytdl_opts["cookiefile"] = COOKIES_FILE
         ydl = yt_dlp.YoutubeDL(ytdl_opts)
         with ydl:
             formats_available = []
