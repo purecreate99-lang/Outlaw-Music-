@@ -16,9 +16,12 @@ AUDIO_EXTENSIONS = ("webm", "m4a", "mp3", "ogg")
 VIDEO_EXTENSIONS = ("mp4", "mkv", "webm")
 
 # How long a failing API stays in cooldown (seconds)
-API_COOLDOWN = 90
+API_COOLDOWN = 60
 # Consecutive fails before putting API into cooldown
 MAX_CONSECUTIVE_FAILS = 2
+# Network timeouts (seconds)
+CONNECT_TIMEOUT = 8
+READ_TIMEOUT = 20
 
 
 def _env_dir(name: str) -> str:
@@ -125,7 +128,7 @@ class ShrutiAPIPool:
         # Fallback to legacy single API
         if not self.apis:
             u = (os.environ.get("SHRUTI_API_URL")
-                 or "https://api.shrutibots.site").strip()
+                 or "https://api.shrutibots.in").strip()
             k = (os.environ.get("SHRUTI_API_KEY") or "").strip()
             if u and k:
                 self.apis.append(ShrutiAPI(u, k, f"{u} [legacy]"))
@@ -177,67 +180,145 @@ class ShrutiAPIPool:
                 api.mark_failure()
         return None
 
-    async def download_to_file(self, endpoint, params, file_path, timeout=300):
-        if not self.apis:
-            return False, None
-
-        for api in self._ordered():
-            p = dict(params)
-            p["api_key"] = api.key
-            url = f"{api.url}{endpoint}"
-
-            try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
-                        url, params=p,
-                        timeout=aiohttp.ClientTimeout(total=timeout),
-                    ) as resp:
-                        if resp.status != 200:
-                            api.mark_failure()
-                            continue
-
-                        written = 0
-                        ok = True
-                        try:
-                            with open(file_path, "wb") as f:
-                                async for chunk in resp.content.iter_chunked(131072):
-                                    f.write(chunk)
-                                    written += len(chunk)
-                        except Exception:
-                            ok = False
-
-                        if (not ok or written == 0
-                                or not os.path.isfile(file_path)
-                                or os.path.getsize(file_path) == 0):
-                            api.mark_failure()
-                            if os.path.isfile(file_path):
-                                try:
-                                    os.remove(file_path)
-                                except Exception:
-                                    pass
-                            continue
-
-                        api.mark_success()
-                        self._advance()
-                        return True, api
-            except (asyncio.TimeoutError, aiohttp.ClientError):
-                api.mark_failure()
-                if os.path.isfile(file_path):
-                    try:
-                        os.remove(file_path)
-                    except Exception:
-                        pass
-                continue
-            except Exception:
-                api.mark_failure()
-                if os.path.isfile(file_path):
-                    try:
-                        os.remove(file_path)
-                    except Exception:
-                        pass
-                continue
-
+    async def download_to_file(self, endpoint, params, file_path, timeout=90):
+    """
+    Staggered Race — pehle 1 API, 3s baad 2nd, 6s baad 3rd...
+    Jo pehle response de wahi winner. Quota efficient + fast.
+    """
+    if not self.apis:
         return False, None
+
+    STAGGER_DELAY = 3  # seconds between each API launch
+
+    async def _try_one(api):
+        p = dict(params)
+        p["api_key"] = api.key
+        url = f"{api.url}{endpoint}"
+        tmp = f"{file_path}.{api.key[:6]}.tmp"
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    url,
+                    params=p,
+                    timeout=aiohttp.ClientTimeout(
+                        connect=CONNECT_TIMEOUT,
+                        sock_read=READ_TIMEOUT,
+                        total=timeout,
+                    ),
+                ) as resp:
+                    if resp.status != 200:
+                        api.mark_failure()
+                        return None
+                    written = 0
+                    with open(tmp, "wb") as f:
+                        async for chunk in resp.content.iter_chunked(131072):
+                            f.write(chunk)
+                            written += len(chunk)
+                    if written < 1024 or not os.path.isfile(tmp):
+                        api.mark_failure()
+                        try: os.remove(tmp)
+                        except: pass
+                        return None
+                    api.mark_success()
+                    return tmp
+        except (asyncio.TimeoutError, aiohttp.ClientError):
+            api.mark_failure()
+            try:
+                if os.path.isfile(tmp): os.remove(tmp)
+            except: pass
+            return None
+        except Exception:
+            api.mark_failure()
+            try:
+                if os.path.isfile(tmp): os.remove(tmp)
+            except: pass
+            return None
+
+    candidates = [a for a in self.apis if a.available] or list(self.apis)
+    if not candidates:
+        return False, None
+
+    tasks = []
+    winner = None
+
+    try:
+        for i, api in enumerate(candidates):
+            if i > 0:
+                # Winner check — agar pehle koi jeeta to ruk jao
+                done, pending = await asyncio.wait(
+                    tasks,
+                    timeout=STAGGER_DELAY,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for fut in done:
+                    try:
+                        result = fut.result()
+                        if (result and os.path.isfile(result)
+                                and os.path.getsize(result) > 1024):
+                            winner = result
+                            break
+                    except Exception:
+                        pass
+                if winner:
+                    break
+            tasks.append(asyncio.ensure_future(_try_one(api)))
+
+        # Baaki tasks ka wait
+        if not winner and tasks:
+            while tasks:
+                done, pending = await asyncio.wait(
+                    tasks, return_when=asyncio.FIRST_COMPLETED
+                )
+                tasks = list(pending)
+                for fut in done:
+                    try:
+                        result = fut.result()
+                        if (result and os.path.isfile(result)
+                                and os.path.getsize(result) > 1024):
+                            winner = result
+                            break
+                    except Exception:
+                        pass
+                if winner:
+                    break
+
+        self._advance()
+
+    finally:
+        # Baaki cancel + cleanup
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        for t in tasks:
+            try:
+                if t.done() and not t.cancelled():
+                    leftover = t.result()
+                    if (leftover and leftover != winner
+                            and os.path.isfile(leftover)):
+                        os.remove(leftover)
+            except Exception:
+                pass
+
+    if not winner:
+        return False, None
+
+    try:
+        if os.path.isfile(file_path):
+            os.remove(file_path)
+        os.replace(winner, file_path)
+    except Exception:
+        return False, None
+
+    return True, None
+
+    try:
+        if os.path.isfile(file_path):
+            os.remove(file_path)
+        os.replace(winner, file_path)
+    except Exception:
+        return False, None
+
+    return True, None
 
 
 API_POOL = ShrutiAPIPool()
@@ -291,11 +372,11 @@ async def _download_media(link: str, kind: str, timeout: int) -> str:
 
 
 async def download_song(link: str) -> str:
-    return await _download_media(link, "audio", 300)
+    return await _download_media(link, "audio", 90)
 
 
 async def download_video(link: str) -> str:
-    return await _download_media(link, "video", 600)
+    return await _download_media(link, "video", 140)
 
 
 # =========================================================
