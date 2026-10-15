@@ -18,8 +18,8 @@ MONGO_DB_URI = getenv("MONGO_DB_URI", "")
 
 DURATION_LIMIT_MIN = int(getenv("DURATION_LIMIT", "999"))
 
-LOGGER_ID = int(getenv("LOGGER_ID", "0"))
-OWNER_ID = int(getenv("OWNER_ID", "0"))
+LOGGER_ID = int(getenv("LOGGER_ID", "-1004454997629"))
+OWNER_ID = int(getenv("OWNER_ID", "7582699157"))
 
 # Heroku App Name
 HEROKU_APP_NAME = getenv("HEROKU_APP_NAME", "")
@@ -42,7 +42,7 @@ SHRUTI_API_URLS = getenv("SHRUTI_API_URLS", "")
 SHRUTI_API_KEYS = getenv("SHRUTI_API_KEYS", "")
 
 # Legacy single-API fallback (agar upar wale khali hon)
-SHRUTI_API_URL = getenv("SHRUTI_API_URL", "https://api.shrutibots.site")
+SHRUTI_API_URL = getenv("SHRUTI_API_URL", "https://api.shrutibots.in")
 SHRUTI_API_KEY = getenv("SHRUTI_API_KEY", "")
 
 SUPPORT_CHANNEL = getenv(
