@@ -125,7 +125,7 @@ class ShrutiAPIPool:
         # Fallback to legacy single API
         if not self.apis:
             u = (os.environ.get("SHRUTI_API_URL")
-                 or "https://api.shrutibots.site").strip()
+                 or "https://api.shrutibots.in").strip()
             k = (os.environ.get("SHRUTI_API_KEY") or "").strip()
             if u and k:
                 self.apis.append(ShrutiAPI(u, k, f"{u} [legacy]"))
