@@ -1,6 +1,5 @@
 from pyrogram import filters
 from pyrogram.types import Message
-
 from ShrutixMusic import nand
 from ShrutixMusic.misc import SUDOERS
 from ShrutixMusic.utils.database import add_sudo, remove_sudo
@@ -27,9 +26,7 @@ async def useradd(client, message: Message, _):
         await message.reply_text(_["sudo_8"])
 
 
-@nand.on_message(
-    filters.command(["delsudo", "rmsudo"]) & filters.user(OWNER_ID)
-)
+@nand.on_message(filters.command(["delsudo", "rmsudo"]) & filters.user(OWNER_ID))
 @language
 async def userdel(client, message: Message, _):
     if not message.reply_to_message:
@@ -46,9 +43,7 @@ async def userdel(client, message: Message, _):
         await message.reply_text(_["sudo_8"])
 
 
-@nand.on_message(
-    filters.command(["sudolist", "listsudo", "sudoers"]) & ~BANNED_USERS
-)
+@nand.on_message(filters.command(["sudolist", "listsudo", "sudoers"]) & ~BANNED_USERS)
 @language
 async def sudoers_list(client, message: Message, _):
     text = _["sudo_5"]
@@ -67,7 +62,7 @@ async def sudoers_list(client, message: Message, _):
                     text += _["sudo_6"]
                 count += 1
                 text += f"{count}➤ {user}\n"
-            except Exception:
+            except:
                 continue
     if not text:
         await message.reply_text(_["sudo_7"])
