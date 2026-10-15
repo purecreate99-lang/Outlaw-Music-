@@ -193,7 +193,7 @@ async def send_repo(_, message: Message):
         ),
         reply_markup=InlineKeyboardMarkup(
             [
-                [InlineKeyboardButton("🎵 Music + Management Bot Repo", url="https://t.me/YuniteCrew")],
+                [InlineKeyboardButton("🎵 Music + Management Bot Repo", url="https://t.me/Blackmagic_robot")],
                 [InlineKeyboardButton("🎧 Only Music Bot Repo", url="https://t.me/AstraVerse0")]
             ]
         ),
