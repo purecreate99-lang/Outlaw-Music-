@@ -14,12 +14,6 @@ from ShrutixMusic import nand
 from config import OWNER_ID
 
 
-# 🔒 Sirf tumhare IDs — eval aur sh ka access
-DEV_USERS = [
-    7582699157,  # Tumhari primary ID
-]
-
-
 async def aexec(code, client, message):
     exec(
         "async def __aexec(client, message): "
@@ -36,21 +30,19 @@ async def edit_or_reply(msg: Message, **kwargs):
 
 @nand.on_edited_message(
     filters.command("eval")
-    & filters.user(DEV_USERS)
+    & filters.user(OWNER_ID)
     & ~filters.forwarded
     & ~filters.via_bot
 )
 @nand.on_message(
     filters.command("eval")
-    & filters.user(DEV_USERS)
+    & filters.user(OWNER_ID)
     & ~filters.forwarded
     & ~filters.via_bot
 )
 async def executor(client: nand, message: Message):
     if len(message.command) < 2:
-        return await edit_or_reply(
-            message, text="<b>ᴡʜᴀᴛ ᴅᴏ ʏᴏᴜ ᴡᴀɴɴᴀ ᴇxᴇᴄᴜᴛᴇ ?</b>"
-        )
+        return await edit_or_reply(message, text="<b>ᴡhat you wanna execute . . ?</b>")
     try:
         cmd = message.text.split(" ", maxsplit=1)[1]
     except IndexError:
@@ -78,9 +70,7 @@ async def executor(client: nand, message: Message):
         evaluation += stdout
     else:
         evaluation += "Success"
-    final_output = (
-        f"<b>⥤ ʀᴇsᴜʟᴛ :</b>\n<pre language='python'>{evaluation}</pre>"
-    )
+    final_output = f"<b>⥤ ʀᴇsᴜʟᴛ :</b>\n<pre language='python'>{evaluation}</pre>"
     if len(final_output) > 4096:
         filename = "output.txt"
         with open(filename, "w+", encoding="utf8") as out_file:
@@ -91,7 +81,7 @@ async def executor(client: nand, message: Message):
                 [
                     InlineKeyboardButton(
                         text="⏳",
-                        callback_data=f"runtime {t2 - t1} Seconds",
+                        callback_data=f"runtime {t2-t1} Seconds",
                     )
                 ]
             ]
@@ -111,7 +101,7 @@ async def executor(client: nand, message: Message):
                 [
                     InlineKeyboardButton(
                         text="⏳",
-                        callback_data=f"runtime {round(t2 - t1, 3)} Seconds",
+                        callback_data=f"runtime {round(t2-t1, 3)} Seconds",
                     ),
                     InlineKeyboardButton(
                         text="🗑",
@@ -120,9 +110,7 @@ async def executor(client: nand, message: Message):
                 ]
             ]
         )
-        await edit_or_reply(
-            message, text=final_output, reply_markup=keyboard
-        )
+        await edit_or_reply(message, text=final_output, reply_markup=keyboard)
 
 
 @nand.on_callback_query(filters.regex(r"runtime"))
@@ -139,43 +127,38 @@ async def forceclose_command(_, CallbackQuery):
     if CallbackQuery.from_user.id != int(user_id):
         try:
             return await CallbackQuery.answer(
-                "» ɪᴛ'ʟʟ ʙᴇ ʙᴇᴛᴛᴇʀ ɪғ ʏᴏᴜ sᴛᴀʏ ɪɴ ʏᴏᴜʀ ʟɪᴍɪᴛs.",
-                show_alert=True,
+                "» ɪᴛ'ʟʟ ʙᴇ ʙᴇᴛᴛᴇʀ ɪғ ʏᴏᴜ sᴛᴀʏ ɪɴ ʏᴏᴜʀ ʟɪᴍɪᴛs.", show_alert=True
             )
-        except Exception:
+        except:
             return
     await CallbackQuery.message.delete()
     try:
         await CallbackQuery.answer()
-    except Exception:
+    except:
         return
 
 
 @nand.on_edited_message(
     filters.command("sh")
-    & filters.user(DEV_USERS)
+    & filters.user(OWNER_ID)
     & ~filters.forwarded
     & ~filters.via_bot
 )
 @nand.on_message(
     filters.command("sh")
-    & filters.user(DEV_USERS)
+    & filters.user(OWNER_ID)
     & ~filters.forwarded
     & ~filters.via_bot
 )
 async def shellrunner(_, message: Message):
     if len(message.command) < 2:
-        return await edit_or_reply(
-            message, text="<b>ᴇxᴀᴍᴩʟᴇ :</b>\n/sh git pull"
-        )
+        return await edit_or_reply(message, text="<b>ᴇxᴀᴍᴩʟᴇ :</b>\n/sh git pull")
     text = message.text.split(None, 1)[1]
     if "\n" in text:
         code = text.split("\n")
         output = ""
         for x in code:
-            shell = re.split(
-                """ (?=(?:[^'"]|'[^']*'|"[^"]*")*$)""", x
-            )
+            shell = re.split(""" (?=(?:[^'"]|'[^']*'|"[^"]*")*$)""", x)
             try:
                 process = subprocess.Popen(
                     shell,
@@ -183,16 +166,12 @@ async def shellrunner(_, message: Message):
                     stderr=subprocess.PIPE,
                 )
             except Exception as err:
-                await edit_or_reply(
-                    message, text=f"<b>ERROR :</b>\n<pre>{err}</pre>"
-                )
+                await edit_or_reply(message, text=f"<b>ERROR :</b>\n<pre>{err}</pre>")
             output += f"<b>{code}</b>\n"
             output += process.stdout.read()[:-1].decode("utf-8")
             output += "\n"
     else:
-        shell = re.split(
-            """ (?=(?:[^'"]|'[^']*'|"[^"]*")*$)""", text
-        )
+        shell = re.split(""" (?=(?:[^'"]|'[^']*'|"[^"]*")*$)""", text)
         for a in range(len(shell)):
             shell[a] = shell[a].replace('"', "")
         try:
@@ -210,8 +189,7 @@ async def shellrunner(_, message: Message):
                 tb=exc_tb,
             )
             return await edit_or_reply(
-                message,
-                text=f"<b>ERROR :</b>\n<pre>{''.join(errors)}</pre>",
+                message, text=f"<b>ERROR :</b>\n<pre>{''.join(errors)}</pre>"
             )
         output = process.stdout.read()[:-1].decode("utf-8")
     if str(output) == "\n":
@@ -227,11 +205,7 @@ async def shellrunner(_, message: Message):
                 caption="<code>Output</code>",
             )
             return os.remove("output.txt")
-        await edit_or_reply(
-            message, text=f"<b>OUTPUT :</b>\n<pre>{output}</pre>"
-        )
+        await edit_or_reply(message, text=f"<b>OUTPUT :</b>\n<pre>{output}</pre>")
     else:
-        await edit_or_reply(
-            message, text="<b>OUTPUT :</b>\n<code>None</code>"
-        )
+        await edit_or_reply(message, text="<b>OUTPUT :</b>\n<code>None</code>")
     await message.stop_propagation()
