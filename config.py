@@ -16,10 +16,10 @@ BOT_TOKEN = getenv("BOT_TOKEN", "")
 # Get from MongoDB Atlas
 MONGO_DB_URI = getenv("MONGO_DB_URI", "")
 
-DURATION_LIMIT_MIN = int(getenv("DURATION_LIMIT", "200"))
+DURATION_LIMIT_MIN = int(getenv("DURATION_LIMIT", "999"))
 
-LOGGER_ID = int(getenv("LOGGER_ID", "-1004454997629"))
-OWNER_ID = int(getenv("OWNER_ID", "7582699157"))
+LOGGER_ID = int(getenv("LOGGER_ID", "0"))
+OWNER_ID = int(getenv("OWNER_ID", "0"))
 
 # Heroku App Name
 HEROKU_APP_NAME = getenv("HEROKU_APP_NAME", "")
@@ -29,14 +29,21 @@ HEROKU_API_KEY = getenv("HEROKU_API_KEY", "")
 
 UPSTREAM_REPO = getenv(
     "UPSTREAM_REPO",
-    "https://t.me/YuniteCrew",
+    "https://t.me/AstraVerse0",
 )
 
 UPSTREAM_BRANCH = getenv("UPSTREAM_BRANCH", "main")
 
 GIT_TOKEN = getenv("GIT_TOKEN")
 
-# Get API Key from @SHRUTIAPIBOT
+# ------------------- Multiple Shruti APIs -------------------
+# Comma-separated URLs and keys (order matters — URL[0] pairs with KEY[0])
+SHRUTI_API_URLS = getenv("SHRUTI_API_URLS", "")
+SHRUTI_API_KEYS = getenv("SHRUTI_API_KEYS", "")
+
+# Legacy single-API fallback (agar upar wale khali hon)
+SHRUTI_API_URL = getenv("SHRUTI_API_URL", "https://api.shrutibots.site")
+SHRUTI_API_KEY = getenv("SHRUTI_API_KEY", "")
 
 SUPPORT_CHANNEL = getenv(
     "SUPPORT_CHANNEL",
@@ -45,7 +52,7 @@ SUPPORT_CHANNEL = getenv(
 
 SUPPORT_CHAT = getenv(
     "SUPPORT_CHAT",
-    "https://t.me/+b6NnJhPaJNY3NTBh"
+    "https://t.me/+A3bmzLTMu5sxMWVh"
 )
 
 AUTO_LEAVING_ASSISTANT = getenv(
