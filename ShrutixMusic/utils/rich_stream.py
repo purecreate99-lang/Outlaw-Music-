@@ -73,7 +73,7 @@ def _balance_lines(caption_html):
 
 
 def _html_caption_to_blocks(caption_html):
-    """Text ko paragraphs me todta hai (Quote ke liye use hoga)"""
+    """Text ko paragraphs me todta hai"""
     return [
         types.InputRichBlockParagraph(text=_parse_inline(line))
         for line in _balance_lines(caption_html)
@@ -201,27 +201,28 @@ def _control_rows(_, chat_id, playing, styles, autoplay_on, end_style):
 def build_now_playing_blocks(
     _, photo, caption_html, chat_id, played=None, dur=None, playing=True, autoplay_on=False
 ):
-    # Photo block (bina spoiler ke, kyunki error de raha tha)
-    blocks = [
-        types.InputRichBlockPhoto(
-            photo=types.InputMediaPhoto(photo)
-        )
-    ]
+    # 1. Image Block
+    photo_block = types.InputRichBlockPhoto(photo=types.InputMediaPhoto(photo))
+    
+    # 2. Text Blocks
+    text_blocks = _html_caption_to_blocks(caption_html)
 
-    # Text ko Quote (BlockQuotation) me wrap karo
-    paragraphs = _html_caption_to_blocks(caption_html)
-    if paragraphs:
-        quote_cls = getattr(types, "InputRichBlockBlockQuotation", None)
-        if quote_cls:
-            try:
-                blocks.append(quote_cls(blocks=paragraphs))
-            except Exception:
-                blocks.extend(paragraphs)
-        else:
-            blocks.extend(paragraphs)
+    # 3. Image aur Text dono ko ek saath Quote me daal do
+    blocks = []
+    main_blocks = [photo_block] + text_blocks
+
+    quote_cls = getattr(types, "InputRichBlockBlockQuotation", None)
+    if quote_cls:
+        try:
+            # Image + Text inside Quote
+            blocks.append(quote_cls(blocks=main_blocks))
+        except Exception:
+            # Fallback agar quote fail ho
+            blocks.extend(main_blocks)
     else:
-        blocks.extend(paragraphs)
+        blocks.extend(main_blocks)
 
+    # 4. Progress bar aur Buttons normal rakho (quote ke bahar)
     styles = _random_styles()
     if played and dur:
         blocks.append(_progress_row(played, dur, styles[4]))
