@@ -72,11 +72,23 @@ def _balance_lines(caption_html):
     return lines
 
 
-def _html_caption_to_blocks(caption_html):
-    return [
+# 🆕 UPDATED: Quote (Blockquote) support add kiya
+def _html_caption_to_blocks(caption_html, as_quote=False):
+    paragraphs = [
         types.InputRichBlockParagraph(text=_parse_inline(line))
         for line in _balance_lines(caption_html)
     ]
+    
+    if as_quote:
+        # Safe way to check if Blockquote is supported in your Pyrogram/Kurigram version
+        quote_cls = getattr(types, "InputRichBlockBlockquote", None)
+        if quote_cls:
+            for kwargs in [{"blocks": paragraphs}, {"paragraphs": paragraphs}, {"texts": paragraphs}]:
+                try:
+                    return [quote_cls(**kwargs)]
+                except Exception:
+                    continue
+    return paragraphs
 
 
 def _progress_line(played, dur):
@@ -197,11 +209,16 @@ def _control_rows(_, chat_id, playing, styles, autoplay_on, end_style):
     ]
 
 
+# 🆕 UPDATED: Image me Spoiler aur Text me Quote add kiya
 def build_now_playing_blocks(
     _, photo, caption_html, chat_id, played=None, dur=None, playing=True, autoplay_on=False
 ):
-    blocks = [types.InputRichBlockPhoto(photo=types.InputMediaPhoto(photo))]
-    blocks += _html_caption_to_blocks(caption_html)
+    # Image me has_spoiler=True add kiya
+    blocks = [types.InputRichBlockPhoto(photo=types.InputMediaPhoto(photo, has_spoiler=True))]
+    
+    # Text ko Quote (as_quote=True) me wrap kiya
+    blocks += _html_caption_to_blocks(caption_html, as_quote=True)
+    
     styles = _random_styles()
     if played and dur:
         blocks.append(_progress_row(played, dur, styles[4]))
