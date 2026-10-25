@@ -201,22 +201,23 @@ def _control_rows(_, chat_id, playing, styles, autoplay_on, end_style):
 def build_now_playing_blocks(
     _, photo, caption_html, chat_id, played=None, dur=None, playing=True, autoplay_on=False
 ):
-    # 🆕 1. Photo with Spoiler (InputRichBlockPhoto me has_spoiler)
+    # Photo block (bina spoiler ke, kyunki error de raha tha)
     blocks = [
         types.InputRichBlockPhoto(
-            photo=types.InputMediaPhoto(photo),
-            has_spoiler=True,
+            photo=types.InputMediaPhoto(photo)
         )
     ]
 
-    # 🆕 2. Text ko Quote (BlockQuotation) me wrap karo
+    # Text ko Quote (BlockQuotation) me wrap karo
     paragraphs = _html_caption_to_blocks(caption_html)
     if paragraphs:
         quote_cls = getattr(types, "InputRichBlockBlockQuotation", None)
         if quote_cls:
-            blocks.append(quote_cls(blocks=paragraphs))
+            try:
+                blocks.append(quote_cls(blocks=paragraphs))
+            except Exception:
+                blocks.extend(paragraphs)
         else:
-            # Agar library me class na mile to normal paragraphs
             blocks.extend(paragraphs)
     else:
         blocks.extend(paragraphs)
