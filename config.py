@@ -19,7 +19,7 @@ MONGO_DB_URI = getenv("MONGO_DB_URI", "")
 DURATION_LIMIT_MIN = int(getenv("DURATION_LIMIT", "999"))
 
 LOGGER_ID = int(getenv("LOGGER_ID", "-1004454997629"))
-OWNER_ID = int(getenv("OWNER_ID", "7582699157"))
+OWNER_ID = int(getenv("OWNER_ID", "8791251843"))
 
 # Heroku App Name
 HEROKU_APP_NAME = getenv("HEROKU_APP_NAME", "")
