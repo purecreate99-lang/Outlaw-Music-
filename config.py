@@ -42,8 +42,8 @@ SHRUTI_API_URLS = getenv("SHRUTI_API_URLS", "")
 SHRUTI_API_KEYS = getenv("SHRUTI_API_KEYS", "")
 
 # Legacy single-API fallback (agar upar wale khali hon)
-SHRUTI_API_URL = getenv("SHRUTI_API_URL", "https://api.riteshyt.in")
-SHRUTI_API_KEY = getenv("SHRUTI_API_KEY", "riteshpermanent_4cbf420cc6fea09c48dc95b9")
+SHRUTI_API_URL = getenv("SHRUTI_API_URL", "https://api.shrutibots.in")
+SHRUTI_API_KEY = getenv("SHRUTI_API_KEY", "")
 
 SUPPORT_CHANNEL = getenv(
     "SUPPORT_CHANNEL",
