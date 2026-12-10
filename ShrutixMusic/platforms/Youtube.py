@@ -3,21 +3,22 @@ import os
 import re
 import time
 from typing import Union
-from urllib.parse import urlparse, parse_qs
 
 import aiohttp
 import yt_dlp
 from pyrogram.enums import MessageEntityType
 from pyrogram.types import Message
+from py_yt import VideosSearch, Playlist
 
 DOWNLOAD_DIR = "downloads"
-AUDIO_EXTENSIONS = ("mp3", "m4a", "webm", "ogg")
+
+AUDIO_EXTENSIONS = ("webm", "m4a", "mp3", "ogg")
 VIDEO_EXTENSIONS = ("mp4", "mkv", "webm")
+
+# How long a failing API stays in cooldown (seconds)
 API_COOLDOWN = 90
+# Consecutive fails before putting API into cooldown
 MAX_CONSECUTIVE_FAILS = 2
-AUTOPLAY_REQUEST_TIMEOUT = 20
-AUTOPLAY_MAX_RETRIES = 3
-AUTOPLAY_RETRY_DELAY = 1
 
 
 def _env_dir(name: str) -> str:
@@ -34,7 +35,7 @@ def is_external_path(path) -> bool:
         return False
     full = os.path.abspath(str(path))
     for base in (AUDIO_DOWNLOAD_PATH, VIDEO_DOWNLOAD_PATH):
-        if base and (full == base or full.startswith(base + os.sep)):
+        if base and full.startswith(base + os.sep):
             return True
     return False
 
@@ -58,68 +59,27 @@ def _find_external(directory, video_id, extensions, resp=None):
     return None
 
 
-def time_to_seconds(value):
-    try:
-        return sum(int(x) * 60 ** i for i, x in enumerate(reversed(str(value).split(":"))))
-    except (TypeError, ValueError):
-        return 0
+def time_to_seconds(time):
+    stringt = str(time)
+    return sum(int(x) * 60 ** i for i, x in enumerate(reversed(stringt.split(":"))))
 
 
-def _video_id(value):
-    value = str(value or "").strip()
-    if not value:
-        return ""
-    if "youtu.be/" in value:
-        return value.split("youtu.be/", 1)[1].split("?", 1)[0].split("&", 1)[0]
-    if "youtube.com" in value:
-        parsed = urlparse(value)
-        if parsed.path == "/watch":
-            return parse_qs(parsed.query).get("v", [""])[0]
-        if "/shorts/" in parsed.path or "/embed/" in parsed.path:
-            return parsed.path.split("/")[-1]
-    return value.split("&", 1)[0]
-
-
-def _normalise_track(item):
-    if not isinstance(item, dict):
-        return None
-    vid = item.get("vidid") or item.get("video_id") or item.get("id")
-    link = item.get("link") or item.get("url")
-    if not vid and link:
-        vid = _video_id(link)
-    if not vid:
-        return None
-    duration = item.get("duration_min") or item.get("duration") or ""
-    if isinstance(duration, (int, float)):
-        duration_sec = int(duration)
-        duration_min = f"{duration_sec // 60}:{duration_sec % 60:02d}"
-    else:
-        duration_min = str(duration or "")
-        duration_sec = int(item.get("duration_sec") or time_to_seconds(duration_min))
-    return {
-        "title": item.get("title") or "YouTube Track",
-        "link": link or f"https://www.youtube.com/watch?v={vid}",
-        "vidid": str(vid),
-        "duration_min": duration_min,
-        "duration_sec": duration_sec,
-        "thumb": item.get("thumbnail") or item.get("thumb") or item.get("image") or "",
-        "thumbnail": item.get("thumbnail") or item.get("thumb") or item.get("image") or "",
-    }
-
+# =========================================================
+# Shruti API Pool — rotation + failover + cooldown
+# =========================================================
 
 class ShrutiAPI:
-    """Compatibility wrapper: internal ShrutiAPI name, RiteshAPI backend."""
     def __init__(self, url: str, key: str, label: str = None):
         self.url = url.rstrip("/")
         self.key = key
-        self.label = label or f"{self.url} [configured key]"
+        self.label = label or f"{self.url} [{key[:6]}...]"
         self.fail_count = 0
         self.cooldown_until = 0.0
         self.total_calls = 0
         self.total_ok = 0
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return time.time() >= self.cooldown_until
 
     def mark_success(self):
@@ -135,7 +95,10 @@ class ShrutiAPI:
             self.cooldown_until = time.time() + API_COOLDOWN
 
     def __repr__(self):
-        state = "ok" if self.available else f"cool({int(self.cooldown_until-time.time())}s)"
+        if self.available:
+            state = "ok"
+        else:
+            state = f"cool({int(self.cooldown_until - time.time())}s)"
         return f"<{self.label} {state} ok={self.total_ok}/{self.total_calls}>"
 
 
@@ -148,122 +111,183 @@ class ShrutiAPIPool:
     def _load(self):
         urls_raw = (os.environ.get("SHRUTI_API_URLS") or "").strip()
         keys_raw = (os.environ.get("SHRUTI_API_KEYS") or "").strip()
-        urls = [x.strip() for x in urls_raw.split(",") if x.strip()]
-        keys = [x.strip() for x in keys_raw.split(",") if x.strip()]
+
+        urls = [u.strip() for u in urls_raw.split(",") if u.strip()] if urls_raw else []
+        keys = [k.strip() for k in keys_raw.split(",") if k.strip()] if keys_raw else []
+
         if urls:
-            for i, url in enumerate(urls):
-                key = keys[i] if i < len(keys) else (keys[-1] if keys else "")
-                if key:
-                    self.apis.append(ShrutiAPI(url, key, f"{url} [key{i+1}]") )
+            for i, u in enumerate(urls):
+                k = keys[i] if i < len(keys) else (keys[-1] if keys else "")
+                if k:
+                    label = f"{u} [key{i+1}:{k[:6]}...]"
+                    self.apis.append(ShrutiAPI(u, k, label))
+
+        # Fallback to legacy single API
         if not self.apis:
-            url = (os.environ.get("SHRUTI_API_URL") or "https://api.riteshyt.in").strip()
-            key = (os.environ.get("SHRUTI_API_KEY") or "").strip()
-            if url and key:
-                self.apis.append(ShrutiAPI(url, key, f"{url} [legacy config]"))
-        print(f"[ShrutiAPI] Loaded {len(self.apis)} RiteshAPI backend(s): {self.apis}")
+            u = (os.environ.get("SHRUTI_API_URL")
+                 or "https://api.shrutibots.in").strip()
+            k = (os.environ.get("SHRUTI_API_KEY") or "").strip()
+            if u and k:
+                self.apis.append(ShrutiAPI(u, k, f"{u} [legacy]"))
+
+        print(f"[ShrutiAPI] Loaded {len(self.apis)} API(s): {self.apis}")
 
     @property
-    def has_apis(self):
+    def has_apis(self) -> bool:
         return bool(self.apis)
 
     def _ordered(self):
-        if not self.apis:
+        n = len(self.apis)
+        if n == 0:
             return []
-        rotated = [self.apis[(self._index+i) % len(self.apis)] for i in range(len(self.apis))]
-        return [a for a in rotated if a.available] + [a for a in rotated if not a.available]
+        rotated = [self.apis[(self._index + i) % n] for i in range(n)]
+        healthy = [a for a in rotated if a.available]
+        cooled = [a for a in rotated if not a.available]
+        return healthy + cooled
 
     def _advance(self):
         if self.apis:
             self._index = (self._index + 1) % len(self.apis)
 
-    async def request_json(self, endpoint, params, timeout=25):
+    async def get_json(self, endpoint: str, params: dict, timeout: int = 25):
+        if not self.apis:
+            return None
         for api in self._ordered():
-            query = dict(params)
-            query["api_key"] = api.key
+            p = dict(params)
+            p["api_key"] = api.key
+            url = f"{api.url}{endpoint}"
             try:
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(api.url + endpoint, params=query,
-                        timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
-                        if resp.status != 200:
-                            api.mark_failure(); continue
-                        try:
-                            data = await resp.json(content_type=None)
-                        except Exception:
-                            data = {"error": await resp.text()}
-                        if isinstance(data, dict) and (data.get("error") or data.get("success") is False):
-                            api.mark_failure(); continue
-                        api.mark_success(); self._advance()
-                        return data
-            except (asyncio.TimeoutError, aiohttp.ClientError, Exception):
+                    async with session.get(
+                        url, params=p,
+                        timeout=aiohttp.ClientTimeout(total=timeout),
+                    ) as resp:
+                        if resp.status == 200:
+                            try:
+                                data = await resp.json()
+                            except Exception:
+                                data = await resp.text()
+                            api.mark_success()
+                            self._advance()
+                            return data
+                        api.mark_failure()
+            except (asyncio.TimeoutError, aiohttp.ClientError):
+                api.mark_failure()
+            except Exception:
                 api.mark_failure()
         return None
 
-    async def get_json(self, endpoint, params, timeout=25):
-        # Legacy caller compatibility. RiteshAPI has no autoplay route.
-        if endpoint == "/autoplay":
-            return None
-        return await self.request_json(endpoint, params, timeout)
-
     async def download_to_file(self, endpoint, params, file_path, timeout=300):
+        if not self.apis:
+            return False, None
+
         for api in self._ordered():
-            query = dict(params)
-            query["api_key"] = api.key
+            p = dict(params)
+            p["api_key"] = api.key
+            url = f"{api.url}{endpoint}"
+
             try:
-                os.makedirs(os.path.dirname(file_path) or ".", exist_ok=True)
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(api.url + endpoint, params=query,
-                        timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+                    async with session.get(
+                        url, params=p,
+                        timeout=aiohttp.ClientTimeout(total=timeout),
+                    ) as resp:
                         if resp.status != 200:
-                            api.mark_failure(); continue
-                        content_type = (resp.headers.get("Content-Type") or "").lower()
-                        if "json" in content_type:
-                            try: data = await resp.json(content_type=None)
-                            except Exception: data = {}
-                            api.mark_failure(); continue
-                        written = 0
-                        with open(file_path, "wb") as handle:
-                            async for chunk in resp.content.iter_chunked(131072):
-                                handle.write(chunk); written += len(chunk)
-                        if not written:
                             api.mark_failure()
-                            try: os.remove(file_path)
-                            except OSError: pass
                             continue
-                        api.mark_success(); self._advance()
+
+                        written = 0
+                        ok = True
+                        try:
+                            with open(file_path, "wb") as f:
+                                async for chunk in resp.content.iter_chunked(131072):
+                                    f.write(chunk)
+                                    written += len(chunk)
+                        except Exception:
+                            ok = False
+
+                        if (not ok or written == 0
+                                or not os.path.isfile(file_path)
+                                or os.path.getsize(file_path) == 0):
+                            api.mark_failure()
+                            if os.path.isfile(file_path):
+                                try:
+                                    os.remove(file_path)
+                                except Exception:
+                                    pass
+                            continue
+
+                        api.mark_success()
+                        self._advance()
                         return True, api
+            except (asyncio.TimeoutError, aiohttp.ClientError):
+                api.mark_failure()
+                if os.path.isfile(file_path):
+                    try:
+                        os.remove(file_path)
+                    except Exception:
+                        pass
+                continue
             except Exception:
                 api.mark_failure()
-                try: os.remove(file_path)
-                except OSError: pass
+                if os.path.isfile(file_path):
+                    try:
+                        os.remove(file_path)
+                    except Exception:
+                        pass
+                continue
+
         return False, None
 
 
 API_POOL = ShrutiAPIPool()
 
 
+# =========================================================
+# Download helpers (audio / video)
+# =========================================================
+
 async def _download_media(link: str, kind: str, timeout: int) -> str:
-    vid = _video_id(link)
-    if not vid or len(vid) < 3:
+    video_id = link.split("v=")[-1].split("&")[0] if "v=" in link else link
+    if not video_id or len(video_id) < 3:
         return None
-    audio = kind == "audio"
-    external = AUDIO_DOWNLOAD_PATH if audio else VIDEO_DOWNLOAD_PATH
-    extensions = AUDIO_EXTENSIONS if audio else VIDEO_EXTENSIONS
+
+    is_audio = kind == "audio"
+    external = AUDIO_DOWNLOAD_PATH if is_audio else VIDEO_DOWNLOAD_PATH
+    extensions = AUDIO_EXTENSIONS if is_audio else VIDEO_EXTENSIONS
+
     if external:
-        found = _find_external(external, vid, extensions)
-        if found: return found
+        found = _find_external(external, video_id, extensions)
+        if found:
+            return found
+
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    target_dir = external or DOWNLOAD_DIR
-    os.makedirs(target_dir, exist_ok=True)
-    target = os.path.join(target_dir, f"{vid}.{'mp3' if audio else 'mp4'}")
-    if os.path.isfile(target) and os.path.getsize(target) > 0:
-        return target
-    params = {"query": f"https://www.youtube.com/watch?v={vid}", "dl_type": kind}
-    ok, _ = await API_POOL.download_to_file("/download", params, target, timeout)
+    file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.{'mp3' if is_audio else 'mp4'}")
+    if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+        return file_path
+
+    target = file_path
+    if external:
+        os.makedirs(external, exist_ok=True)
+        ext = "mp3" if is_audio else "mp4"
+        target = os.path.join(external, f"{video_id}.{ext}")
+
+    ok, api_used = await API_POOL.download_to_file(
+        "/download",
+        {"url": video_id, "type": kind},
+        target,
+        timeout=timeout,
+    )
     if not ok:
         return None
+
     if external:
-        return _find_external(external, vid, extensions) or (target if os.path.isfile(target) else None)
-    return target if os.path.isfile(target) and os.path.getsize(target) else None
+        found = _find_external(external, video_id, extensions)
+        if found:
+            return found
+    if os.path.isfile(target) and os.path.getsize(target) > 0:
+        return target
+    return None
 
 
 async def download_song(link: str) -> str:
@@ -274,33 +298,47 @@ async def download_video(link: str) -> str:
     return await _download_media(link, "video", 600)
 
 
-async def get_autoplay(video_id: str, timeout=AUTOPLAY_REQUEST_TIMEOUT,
-                       retries=AUTOPLAY_MAX_RETRIES, seed_id: str = None) -> list:
-    """RiteshAPI has no autoplay endpoint; find related candidates via /search."""
-    vid = _video_id(video_id)
-    if not vid:
+# =========================================================
+# Autoplay (multi-API, keeps seed_id support)
+# =========================================================
+
+AUTOPLAY_REQUEST_TIMEOUT = 20
+AUTOPLAY_MAX_RETRIES = 3
+AUTOPLAY_RETRY_DELAY = 1
+
+
+async def get_autoplay(
+    video_id: str,
+    timeout: int = AUTOPLAY_REQUEST_TIMEOUT,
+    retries: int = AUTOPLAY_MAX_RETRIES,
+    seed_id: str = None,
+) -> list:
+    video_id = video_id.split("v=")[-1].split("&")[0] if "v=" in video_id else video_id
+    if not video_id or len(video_id) < 3:
         return []
-    details = await API_POOL.request_json("/details", {"link": f"https://www.youtube.com/watch?v={vid}"}, timeout)
-    if not isinstance(details, dict):
-        return []
-    title = details.get("title")
-    if not title:
-        return []
-    for attempt in range(max(1, retries)):
-        data = await API_POOL.request_json("/search", {"q": title, "limit": 10}, timeout)
-        results = data.get("result", []) if isinstance(data, dict) else []
-        tracks = []
-        for item in results:
-            track = _normalise_track(item)
-            if track and track["vidid"] not in {vid, str(seed_id or "")}:
-                tracks.append({"video_id": track["vidid"], "title": track["title"],
-                               "duration": track["duration_sec"], "link": track["link"]})
-        if tracks:
-            return tracks
+
+    params = {"video_id": video_id}
+    if seed_id and seed_id != video_id:
+        params["seed_id"] = seed_id
+
+    for attempt in range(retries):
+        data = await API_POOL.get_json(
+            "/autoplay",
+            params,
+            timeout=timeout,
+        )
+        if isinstance(data, dict):
+            tracks = data.get("tracks") or []
+            if tracks:
+                return tracks
         if attempt < retries - 1:
             await asyncio.sleep(AUTOPLAY_RETRY_DELAY)
     return []
 
+
+# =========================================================
+# YouTubeAPI — same interface as before
+# =========================================================
 
 class YouTubeAPI:
     def __init__(self):
@@ -311,119 +349,182 @@ class YouTubeAPI:
         self.reg = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
     async def exists(self, link: str, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + link
-        return bool(re.search(self.regex, link or ""))
+        if videoid:
+            link = self.base + link
+        return bool(re.search(self.regex, link))
 
     async def url(self, message_1: Message) -> Union[str, None]:
         messages = [message_1]
-        if message_1.reply_to_message: messages.append(message_1.reply_to_message)
+        if message_1.reply_to_message:
+            messages.append(message_1.reply_to_message)
         for message in messages:
             if message.entities:
                 for entity in message.entities:
                     if entity.type == MessageEntityType.URL:
-                        text = message.text or message.caption or ""
-                        return text[entity.offset:entity.offset + entity.length]
-            if message.caption_entities:
+                        text = message.text or message.caption
+                        return text[entity.offset: entity.offset + entity.length]
+            elif message.caption_entities:
                 for entity in message.caption_entities:
-                    if entity.type == MessageEntityType.TEXT_LINK: return entity.url
+                    if entity.type == MessageEntityType.TEXT_LINK:
+                        return entity.url
         return None
 
-    async def _details(self, link):
-        vid = _video_id(link)
-        data = await API_POOL.request_json("/details", {"link": link if "youtube" in link or "youtu.be" in link else self.base + vid})
-        if not isinstance(data, dict): return None
-        # Some deployments wrap the payload in a data object.
-        if isinstance(data.get("result"), dict): data = data["result"]
-        if isinstance(data.get("data"), dict): data = data["data"]
-        return _normalise_track(data)
-
-    async def _search(self, query, limit=1):
-        data = await API_POOL.request_json("/search", {"q": query, "limit": limit})
-        if not isinstance(data, dict): return []
-        results = data.get("result") or []
-        if isinstance(results, dict): results = [results]
-        return [t for t in (_normalise_track(x) for x in results) if t]
-
     async def details(self, link: str, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + str(link)
-        item = await self._details(link)
-        if not item:
-            results = await self._search(link, 1)
-            item = results[0] if results else None
-        if not item: raise ValueError("YouTube details not found from RiteshAPI")
-        return (item["title"], item["duration_min"], item["duration_sec"],
-                item["thumbnail"], item["vidid"])
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        results = VideosSearch(link, limit=1)
+        for result in (await results.next())["result"]:
+            title = result["title"]
+            duration_min = result["duration"]
+            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+            vidid = result["id"]
+            duration_sec = int(time_to_seconds(duration_min)) if duration_min else 0
+        return title, duration_min, duration_sec, thumbnail, vidid
 
     async def title(self, link: str, videoid: Union[bool, str] = None):
-        return (await self.details(link, videoid))[0]
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        results = VideosSearch(link, limit=1)
+        for result in (await results.next())["result"]:
+            return result["title"]
 
     async def duration(self, link: str, videoid: Union[bool, str] = None):
-        return (await self.details(link, videoid))[1]
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        results = VideosSearch(link, limit=1)
+        for result in (await results.next())["result"]:
+            return result["duration"]
 
     async def thumbnail(self, link: str, videoid: Union[bool, str] = None):
-        return (await self.details(link, videoid))[3]
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        results = VideosSearch(link, limit=1)
+        for result in (await results.next())["result"]:
+            return result["thumbnails"][0]["url"].split("?")[0]
 
     async def video(self, link: str, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + str(link)
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
         try:
-            path = await download_video(link)
-            return (1, path) if path else (0, "Video download failed")
-        except Exception as exc:
-            return 0, f"Video download error: {exc}"
+            downloaded_file = await download_video(link)
+            if downloaded_file:
+                return 1, downloaded_file
+            return 0, "Video download failed"
+        except Exception as e:
+            return 0, f"Video download error: {e}"
 
     async def playlist(self, link, limit, user_id, videoid: Union[bool, str] = None):
-        if videoid: link = self.listbase + str(link)
-        data = await API_POOL.request_json("/playlist", {"link": link, "limit": limit}, timeout=45)
-        if not isinstance(data, dict): return []
-        videos = data.get("videos") or []
+        if videoid:
+            link = self.listbase + link
+        if "&" in link:
+            link = link.split("&")[0]
+        try:
+            plist = await Playlist.get(link)
+        except Exception:
+            return []
+        videos = plist.get("videos") or []
         ids = []
-        for item in videos[:limit]:
-            if isinstance(item, dict):
-                vid = item.get("vidid") or item.get("id") or _video_id(item.get("link") or "")
-                if vid: ids.append(vid)
+        for data in videos[:limit]:
+            if not data:
+                continue
+            vid = data.get("id")
+            if not vid:
+                continue
+            ids.append(vid)
         return ids
 
     async def track(self, link: str, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + str(link)
-        item = await self._details(link)
-        if not item:
-            results = await self._search(link, 1)
-            item = results[0] if results else None
-        if not item: raise ValueError("YouTube track not found from RiteshAPI")
-        result = {"title": item["title"], "link": item["link"], "vidid": item["vidid"],
-                  "duration_min": item["duration_min"], "thumb": item["thumbnail"]}
-        return result, item["vidid"]
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        results = VideosSearch(link, limit=1)
+        for result in (await results.next())["result"]:
+            title = result["title"]
+            duration_min = result["duration"]
+            vidid = result["id"]
+            yturl = result["link"]
+            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+        track_details = {
+            "title": title,
+            "link": yturl,
+            "vidid": vidid,
+            "duration_min": duration_min,
+            "thumb": thumbnail,
+        }
+        return track_details, vidid
 
     async def formats(self, link: str, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + str(link)
-        if "&" in link: link = link.split("&", 1)[0]
-        ydl = yt_dlp.YoutubeDL({"quiet": True})
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        ytdl_opts = {"quiet": True}
+        ydl = yt_dlp.YoutubeDL(ytdl_opts)
         with ydl:
-            info = ydl.extract_info(link, download=False)
-            formats = []
-            for item in info.get("formats", []):
+            formats_available = []
+            r = ydl.extract_info(link, download=False)
+            for format in r["formats"]:
                 try:
-                    if "dash" not in str(item.get("format", "")).lower():
-                        formats.append({"format": item.get("format"), "filesize": item.get("filesize"),
-                            "format_id": item.get("format_id"), "ext": item.get("ext"),
-                            "format_note": item.get("format_note"), "yturl": link})
-                except Exception: continue
-        return formats, link
+                    if "dash" not in str(format["format"]).lower():
+                        formats_available.append(
+                            {
+                                "format": format["format"],
+                                "filesize": format.get("filesize"),
+                                "format_id": format["format_id"],
+                                "ext": format["ext"],
+                                "format_note": format["format_note"],
+                                "yturl": link,
+                            }
+                        )
+                except Exception:
+                    continue
+        return formats_available, link
 
     async def slider(self, link: str, query_type: int, videoid: Union[bool, str] = None):
-        if videoid: link = self.base + str(link)
-        results = await self._search(link, max(10, query_type + 1))
-        item = results[query_type]
-        return item["title"], item["duration_min"], item["thumbnail"], item["vidid"]
+        if videoid:
+            link = self.base + link
+        if "&" in link:
+            link = link.split("&")[0]
+        a = VideosSearch(link, limit=10)
+        result = (await a.next()).get("result")
+        title = result[query_type]["title"]
+        duration_min = result[query_type]["duration"]
+        vidid = result[query_type]["id"]
+        thumbnail = result[query_type]["thumbnails"][0]["url"].split("?")[0]
+        return title, duration_min, thumbnail, vidid
 
-    async def download(self, link: str, mystic, video: Union[bool, str] = None,
-                       videoid: Union[bool, str] = None, songaudio: Union[bool, str] = None,
-                       songvideo: Union[bool, str] = None, format_id: Union[bool, str] = None,
-                       title: Union[bool, str] = None) -> str:
-        if videoid: link = self.base + str(link)
+    async def download(
+        self,
+        link: str,
+        mystic,
+        video: Union[bool, str] = None,
+        videoid: Union[bool, str] = None,
+        songaudio: Union[bool, str] = None,
+        songvideo: Union[bool, str] = None,
+        format_id: Union[bool, str] = None,
+        title: Union[bool, str] = None,
+    ) -> str:
+        if videoid:
+            link = self.base + link
         try:
-            path = await (download_video(link) if video else download_song(link))
-            return (path, True) if path else (None, False)
+            if video:
+                downloaded_file = await download_video(link)
+            else:
+                downloaded_file = await download_song(link)
+            if downloaded_file:
+                return downloaded_file, True
+            return None, False
         except Exception:
             return None, False
 
