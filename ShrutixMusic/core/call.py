@@ -36,6 +36,7 @@ from ShrutixMusic.utils.exceptions import AssistantErr
 from ShrutixMusic.utils.formatters import check_duration, seconds_to_min, speed_converter
 from ShrutixMusic.utils.rich_stream import send_now_playing_rich
 from ShrutixMusic.utils.stream.autoclear import auto_clean
+from ShrutixMusic.platforms.Youtube import prefetch_audio
 from ShrutixMusic.utils.stream.autoplay import discard_prefetch, try_autoplay
 from ShrutixMusic.utils.stream.history import record_played
 from ShrutixMusic.utils.thumbnails import get_thumb
@@ -493,6 +494,8 @@ class Call(PyTgCalls):
                 db[chat_id][0]["speed_path"] = None
                 db[chat_id][0]["speed"] = 1.0
             video = True if str(streamtype) == "video" else False
+            if len(check) > 1 and str(check[1].get("streamtype")) != "video":
+                prefetch_audio(check[1].get("vidid"))
             if "live_" in queued:
                 n, link = await YouTube.video(videoid, True)
                 if n == 0:
