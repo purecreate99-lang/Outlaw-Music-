@@ -4,6 +4,7 @@ import re
 import time
 from typing import Union
 
+import aiofiles
 import aiohttp
 import yt_dlp
 from pyrogram.enums import MessageEntityType
@@ -19,6 +20,12 @@ VIDEO_EXTENSIONS = ("mp4", "mkv", "webm")
 API_COOLDOWN = 90
 # Consecutive fails before putting API into cooldown
 MAX_CONSECUTIVE_FAILS = 2
+# Start a 2nd API in parallel if the 1st has not finished in this many seconds
+HEDGE_DELAY = 4.0
+CONNECT_TIMEOUT = 6
+READ_TIMEOUT = 20
+# Delete cached downloads older than this (seconds)
+CACHE_MAX_AGE = 3 * 3600
 
 
 def _env_dir(name: str) -> str:
@@ -177,67 +184,107 @@ class ShrutiAPIPool:
                 api.mark_failure()
         return None
 
+    _session = None
+
+    def _get_session(self):
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(
+                    limit=40, ttl_dns_cache=300, enable_cleanup_closed=True
+                )
+            )
+        return self._session
+
+    async def _fetch_one(self, api, endpoint, params, tmp_path):
+        """One API attempt. Fails fast if server hangs (sock_read), but lets
+        big files finish (total=None)."""
+        p = dict(params)
+        p["api_key"] = api.key
+        url = f"{api.url}{endpoint}"
+        t = aiohttp.ClientTimeout(
+            total=None, sock_connect=CONNECT_TIMEOUT, sock_read=READ_TIMEOUT
+        )
+        try:
+            async with self._get_session().get(url, params=p, timeout=t) as resp:
+                if resp.status != 200:
+                    api.mark_failure()
+                    return False
+                written = 0
+                async with aiofiles.open(tmp_path, "wb") as f:
+                    async for chunk in resp.content.iter_chunked(262144):
+                        await f.write(chunk)
+                        written += len(chunk)
+            if written == 0:
+                api.mark_failure()
+                return False
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            api.mark_failure()
+            return False
+
     async def download_to_file(self, endpoint, params, file_path, timeout=300):
+        """Hedged download: start the best API; if it has not finished in
+        HEDGE_DELAY seconds (or it failed) start the next one in parallel.
+        First complete file wins, the rest are cancelled."""
         if not self.apis:
             return False, None
 
-        for api in self._ordered():
-            p = dict(params)
-            p["api_key"] = api.key
-            url = f"{api.url}{endpoint}"
+        order = self._ordered()
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout
+        tasks, pending, state = {}, set(), {"idx": 0}
+        winner = None
 
-            try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
-                        url, params=p,
-                        timeout=aiohttp.ClientTimeout(total=timeout),
-                    ) as resp:
-                        if resp.status != 200:
-                            api.mark_failure()
-                            continue
+        def launch():
+            i = state["idx"]
+            api = order[i]
+            tmp = f"{file_path}.part{i}"
+            t = asyncio.ensure_future(self._fetch_one(api, endpoint, params, tmp))
+            tasks[t] = (api, tmp)
+            pending.add(t)
+            state["idx"] += 1
 
-                        written = 0
-                        ok = True
-                        try:
-                            with open(file_path, "wb") as f:
-                                async for chunk in resp.content.iter_chunked(131072):
-                                    f.write(chunk)
-                                    written += len(chunk)
-                        except Exception:
-                            ok = False
-
-                        if (not ok or written == 0
-                                or not os.path.isfile(file_path)
-                                or os.path.getsize(file_path) == 0):
-                            api.mark_failure()
-                            if os.path.isfile(file_path):
-                                try:
-                                    os.remove(file_path)
-                                except Exception:
-                                    pass
-                            continue
-
+        launch()
+        try:
+            while pending:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    break
+                more = state["idx"] < len(order)
+                wait_for = min(HEDGE_DELAY, remaining) if more else remaining
+                done, _ = await asyncio.wait(
+                    pending, timeout=wait_for, return_when=asyncio.FIRST_COMPLETED
+                )
+                for t in done:
+                    pending.discard(t)
+                    api, tmp = tasks[t]
+                    if (not t.cancelled() and t.exception() is None
+                            and t.result() and os.path.getsize(tmp) > 0):
+                        os.replace(tmp, file_path)
                         api.mark_success()
                         self._advance()
-                        return True, api
-            except (asyncio.TimeoutError, aiohttp.ClientError):
-                api.mark_failure()
-                if os.path.isfile(file_path):
+                        winner = api
+                        break
+                if winner:
+                    break
+                # reaching here = hedge timeout OR an attempt failed -> start next API now
+                if more:
+                    launch()
+        finally:
+            for t in pending:
+                t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            for _api, tmp in tasks.values():
+                if os.path.isfile(tmp):
                     try:
-                        os.remove(file_path)
+                        os.remove(tmp)
                     except Exception:
                         pass
-                continue
-            except Exception:
-                api.mark_failure()
-                if os.path.isfile(file_path):
-                    try:
-                        os.remove(file_path)
-                    except Exception:
-                        pass
-                continue
 
-        return False, None
+        return (True, winner) if winner else (False, None)
 
 
 API_POOL = ShrutiAPIPool()
@@ -247,7 +294,7 @@ API_POOL = ShrutiAPIPool()
 # Download helpers (audio / video)
 # =========================================================
 
-async def _download_media(link: str, kind: str, timeout: int) -> str:
+async def _download_media_inner(link: str, kind: str, timeout: int) -> str:
     video_id = link.split("v=")[-1].split("&")[0] if "v=" in link else link
     if not video_id or len(video_id) < 3:
         return None
@@ -262,6 +309,7 @@ async def _download_media(link: str, kind: str, timeout: int) -> str:
             return found
 
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    _cleanup_downloads()
     file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.{'mp3' if is_audio else 'mp4'}")
     if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
         return file_path
@@ -290,12 +338,58 @@ async def _download_media(link: str, kind: str, timeout: int) -> str:
     return None
 
 
+_inflight = {}
+_last_cleanup = 0.0
+
+
+def _cleanup_downloads():
+    """Railway disk is small & ephemeral: drop old cached files (throttled)."""
+    global _last_cleanup
+    now = time.time()
+    if now - _last_cleanup < 600:
+        return
+    _last_cleanup = now
+    try:
+        for name in os.listdir(DOWNLOAD_DIR):
+            fp = os.path.join(DOWNLOAD_DIR, name)
+            if os.path.isfile(fp) and now - os.path.getmtime(fp) > CACHE_MAX_AGE:
+                os.remove(fp)
+    except Exception:
+        pass
+
+
+async def _download_media(link: str, kind: str, timeout: int) -> str:
+    """Same video requested twice at once (user + prefetch) = one download."""
+    video_id = link.split("v=")[-1].split("&")[0] if "v=" in link else link
+    key = (video_id, kind)
+    fut = _inflight.get(key)
+    if fut is None:
+        fut = asyncio.ensure_future(_download_media_inner(link, kind, timeout))
+        _inflight[key] = fut
+        fut.add_done_callback(lambda _f: _inflight.pop(key, None))
+    return await asyncio.shield(fut)
+
+
 async def download_song(link: str) -> str:
     return await _download_media(link, "audio", 300)
 
 
 async def download_video(link: str) -> str:
     return await _download_media(link, "video", 600)
+
+
+async def _safe_prefetch(video_id: str):
+    try:
+        await download_song(f"https://www.youtube.com/watch?v={video_id}")
+    except Exception:
+        pass
+
+
+def prefetch_audio(video_id):
+    """Download a queued track in the background so it starts instantly."""
+    if not video_id or len(str(video_id)) != 11:
+        return
+    asyncio.ensure_future(_safe_prefetch(str(video_id)))
 
 
 # =========================================================
