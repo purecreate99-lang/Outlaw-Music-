@@ -39,4 +39,8 @@ RUN set -e; \
 
 RUN pip3 install --no-cache-dir -r requirements.txt
 
+# the web player calls the `yt-dlp` command: use the nightly binary (YouTube changes constantly)
+RUN curl -fsSL https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_linux \
+    -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp
+
 CMD ["bash", "start"]
