@@ -22,8 +22,8 @@ const (
 	defaultDBName         = "OutlawWebPlayer"
 	defaultAPIURL         = "https://api.onegrab.fun"
 	defaultDownloadsDir   = "downloads_web"
-	defaultSupportGroup   = "https://t.me/FallenSupport"
-	defaultSupportChannel = "https://t.me/FallenProjects"
+	defaultSupportGroup   = "https://t.me/+mA58H71DNg0zNzhh"
+	defaultSupportChannel = "https://t.me/YuniteCrew"
 	defaultStartImage     = "https://carder.top/imagens/1796996256305-283690530.jpg"
 	defaultMaxFileSize    = int64(500 * 1024 * 1024)
 	defaultSongDuration   = int32(3600)
