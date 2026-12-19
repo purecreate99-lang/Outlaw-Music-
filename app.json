@@ -66,6 +66,31 @@
       "description": "Get API key from Telegram bot @SHRUTIAPIBOT",
       "value": "",
       "required": true
+    },
+    "WEB_PLAYER": {
+      "description": "Run the synced Web Player (/wplay, /player) next to the music bot. true / false",
+      "value": "true",
+      "required": false
+    },
+    "WEB_BOT_TOKEN": {
+      "description": "Optional: separate bot token for the web player. Leave empty to share BOT_TOKEN.",
+      "value": "",
+      "required": false
+    },
+    "API_KEY": {
+      "description": "API key of the web player's track API (onegrab). Needed for /wplay downloads.",
+      "value": "",
+      "required": false
+    },
+    "COOKIES_URL": {
+      "description": "Optional: YouTube cookies url(s) for the web player downloader.",
+      "value": "",
+      "required": false
+    },
+    "PORT": {
+      "description": "Port the web player's web server listens on.",
+      "value": "6060",
+      "required": false
     }
   },
   "buildpacks": [

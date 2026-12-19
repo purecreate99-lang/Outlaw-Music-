@@ -8,3 +8,12 @@ cache/
 downloads/
 __pycache__/
 *.session-journal
+
+# web player
+webplayer/td/
+webplayer/td_dl/
+td/
+td_dl/
+downloads_web/
+tgweb
+libtdjson.so*
