@@ -35,6 +35,10 @@ HELP_TOPICS = {
     "hb14": helpers.HELP_14,
     "hb15": helpers.HELP_15,
     "hb16": helpers.HELP_16,
+    "hb17": helpers.HELP_17,
+    "hb18": helpers.HELP_18,
+    "hb19": helpers.HELP_19,
+    "hb20": helpers.HELP_20,
 }
 
 
