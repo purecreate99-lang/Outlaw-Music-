@@ -25,12 +25,17 @@ ENV DENO_INSTALL="/root/.deno"
 ENV PATH="${DENO_INSTALL}/bin:${PATH}"
 
 COPY --from=webbuilder /src/tgweb /usr/local/bin/tgweb
-COPY --from=webbuilder /src/libtdjson.so.* /usr/local/lib/
+COPY --from=webbuilder /src/libtdjson.so* /usr/local/lib/
 RUN ldconfig
 ENV LD_LIBRARY_PATH="/usr/local/lib:${LD_LIBRARY_PATH}"
 
 COPY . /app/
 WORKDIR /app/
+
+# the web player loads ./libtdjson.so from its working directory (/app)
+RUN set -e; \
+    lib="$(ls /usr/local/lib/libtdjson.so* | head -n1)"; \
+    cp "$lib" /app/libtdjson.so
 
 RUN pip3 install --no-cache-dir -r requirements.txt
 
