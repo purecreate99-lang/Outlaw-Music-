@@ -7,7 +7,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from ShrutixMusic import nand
 
 PAGE_ONE = ["hb1", "hb2", "hb3", "hb4", "hb5", "hb6", "hb7", "hb8", "hb9"]
-PAGE_TWO = ["hb10", "hb11", "hb12", "hb13", "hb14", "hb15", "hb16"]
+PAGE_TWO = ["hb10", "hb11", "hb12", "hb13", "hb14", "hb15", "hb16", "hb17", "hb18", "hb19", "hb20"]
 NAV_STYLES = (ButtonStyle.PRIMARY, ButtonStyle.SUCCESS, ButtonStyle.DANGER)
 
 
