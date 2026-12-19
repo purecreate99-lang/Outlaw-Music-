@@ -37,7 +37,7 @@ def get_duration(playing):
 
 
 @nand.on_message(
-    filters.command(["queue", "cqueue", "player", "cplayer", "playing", "cplaying"])
+    filters.command(["queue", "cqueue", "playing", "cplaying"])
     & filters.group
     & ~BANNED_USERS
 )
