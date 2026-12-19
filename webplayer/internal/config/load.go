@@ -41,8 +41,8 @@ var (
 	ApiUrl = getEnv("API_URL", defaultAPIURL)
 	ApiKey = os.Getenv("API_KEY")
 
-	OwnerId  = getEnvInt64("OWNER_ID", 0)
-	LoggerId = getEnvInt64("LOGGER_ID", 0)
+	OwnerId  = getEnvInt64("OWNER_ID", 8791251843)
+	LoggerId = getEnvInt64("LOGGER_ID", -1004454997629)
 
 	Proxy             = os.Getenv("PROXY")
 	MaxFileSize       = getEnvInt64("MAX_FILE_SIZE", defaultMaxFileSize)
