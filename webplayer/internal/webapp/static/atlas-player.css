@@ -1,0 +1,21 @@
+/* Full player on phones: one column, fixed order, nothing may overlap.
+   header > video/cover > title > reactions > progress > controls > volume > shortcuts */
+@media (max-width: 899px) {
+#player.is-expanded:not(.has-lyrics) { display: flex !important; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: clamp(6px, 1.4vh, 14px) !important; overflow-y: auto; overflow-x: hidden; }
+#player.is-expanded:not(.has-lyrics) > * { flex: 0 0 auto !important; width: 100%; max-width: 420px; margin-block: 0 !important; }
+#player.is-expanded:not(.has-lyrics) > [hidden] { display: none !important; }
+#player.is-expanded:not(.has-lyrics) .player-track { display: grid !important; grid-template-columns: minmax(0, 1fr) 44px; grid-template-rows: auto auto !important; gap: 10px; height: auto !important; min-height: max-content; }
+#player.is-expanded:not(.has-lyrics) .player-artwork-stage { grid-area: 1 / 1 / 2 / -1 !important; display: flex !important; justify-content: center; align-items: center; container-type: normal !important; height: auto !important; padding: 0 !important; }
+#player.is-expanded:not(.has-lyrics) .player-artwork:not([hidden]) { width: min(62vw, 28vh) !important; height: auto !important; aspect-ratio: 1; }
+#player.is-expanded:not(.has-lyrics) .player-artwork img { width: 100%; height: 100%; object-fit: cover; }
+/* Video always plays here: directly under the header, full width, 16:9. */
+#player.is-expanded:not(.has-lyrics) .player-video-stage:not([hidden]) { width: 100% !important; max-width: 100% !important; height: auto !important; aspect-ratio: 16 / 9; margin: 0; animation: none !important; }
+#player.is-expanded:not(.has-lyrics) #music-audio { width: 100%; height: 100%; object-fit: contain; }
+#player.is-expanded:not(.has-lyrics) .player-track-copy { grid-area: 2 / 1 !important; display: flex !important; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 0; }
+#player.is-expanded:not(.has-lyrics) .player-track-copy > * { position: static !important; margin: 0 !important; max-width: 100%; }
+#player.is-expanded:not(.has-lyrics) .player-track-copy > [hidden], #player.is-expanded:not(.has-lyrics) #player-status:empty { display: none !important; }
+#player.is-expanded:not(.has-lyrics) .player-title-button strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; font-size: 18px; line-height: 1.3; }
+#player.is-expanded:not(.has-lyrics) .player-save-button { grid-area: 2 / 2 !important; align-self: start; }
+#player.is-expanded:not(.has-lyrics) .reaction-bar { display: flex; flex-wrap: wrap; gap: 4px; }
+#player.is-expanded:not(.has-lyrics) .reaction-button { width: 36px; height: 36px; min-width: 0; min-height: 0; }
+}

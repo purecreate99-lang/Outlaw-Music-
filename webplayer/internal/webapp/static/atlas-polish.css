@@ -227,12 +227,3 @@
     .reaction-button { transition: none; }
 }
 
-/* Phone layout fix: give the video/artwork its own row so it never overlaps the title. */
-@media (orientation: portrait) {
-    #player.is-expanded:not(.has-lyrics) { grid-template-rows: 44px auto 48px 64px 44px 44px; align-content: start; overflow-y: auto; }
-    #player.is-expanded:not(.has-lyrics) .player-track { height: auto; grid-template-rows: auto auto; }
-    #player.is-expanded:not(.has-lyrics) .player-artwork-stage { container-type: normal; height: auto; }
-    #player.is-expanded:not(.has-lyrics) .player-artwork:not([hidden]) { width: min(100%, 36vh); height: auto; aspect-ratio: 1; }
-    #player.is-expanded:not(.has-lyrics) .player-video-stage:not([hidden]) { width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; }
-    #player.is-expanded:not(.has-lyrics) #music-audio { width: 100%; height: 100%; object-fit: contain; }
-}
