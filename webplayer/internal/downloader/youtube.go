@@ -218,9 +218,9 @@ func (y *youTubeData) buildYtdlpParams(videoID string, video bool) ([]string, st
 		// Prefer browser-friendly H.264/AAC, but never fail just because YouTube does not
 		// offer that exact combination: fall back to any <=720p video, then to anything.
 		// PrepareWebVideo converts whatever arrives into a web-safe MP4 afterwards.
-		formatSelector := "bestvideo[ext=mp4][vcodec^=avc1][height<=720]+bestaudio[ext=m4a]" +
-			"/best[ext=mp4][vcodec^=avc1][acodec!=none][height<=720]" +
-			"/bestvideo[height<=720]+bestaudio/best[height<=720]/best"
+		formatSelector := "bestvideo[vcodec^=avc1][height<=480]+bestaudio[ext=m4a]" +
+			"/best[vcodec^=avc1][acodec!=none][height<=480]" +
+			"/bestvideo[height<=480]+bestaudio/best[height<=480]/best"
 		params = append(params, "-f", formatSelector, "--merge-output-format", "mp4")
 	} else {
 		params = append(params, "-f", "bestaudio[ext=m4a]/bestaudio")

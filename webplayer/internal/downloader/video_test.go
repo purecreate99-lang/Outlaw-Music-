@@ -98,7 +98,7 @@ func TestYtdlpVideoFormatAndCacheNamespace(t *testing.T) {
 		t.Fatalf("cache/intermediate output collision: %v %v", audio, video)
 	}
 	format := value(video, "-f")
-	for _, part := range []string{"bestvideo[ext=mp4]", "vcodec^=avc1", "height<=720", "bestaudio[ext=m4a]", "acodec!=none"} {
+	for _, part := range []string{"bestvideo[vcodec^=avc1]", "vcodec^=avc1", "height<=480", "bestaudio[ext=m4a]", "acodec!=none"} {
 		if !strings.Contains(format, part) {
 			t.Errorf("video selector missing %q: %s", part, format)
 		}
