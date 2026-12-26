@@ -13,7 +13,11 @@ from pytgcalls.exceptions import (
 )
 from pytgcalls.types import Update
 from pytgcalls.types.input_stream import AudioPiped, AudioVideoPiped
-from pytgcalls.types.input_stream.quality import HighQualityAudio, MediumQualityVideo
+from pytgcalls.types.input_stream.quality import (
+    HighQualityAudio,
+    HighQualityVideo,
+    MediumQualityVideo,
+)
 from pytgcalls.types.stream import StreamAudioEnded
 
 import config
@@ -41,6 +45,9 @@ from ShrutixMusic.utils.stream.autoplay import discard_prefetch, try_autoplay
 from ShrutixMusic.utils.stream.history import record_played
 from ShrutixMusic.utils.thumbnails import get_thumb
 from strings import get_string
+
+# VC video quality: set VC_QUALITY=480 in .env if the server lags at 720p.
+VC_VIDEO = MediumQualityVideo() if os.getenv("VC_QUALITY", "720") == "480" else HighQualityVideo()
 
 autoend = {}
 counter = {}
@@ -185,7 +192,7 @@ class Call(PyTgCalls):
                 stream = AudioVideoPiped(
                     video_path,
                     audio_parameters=HighQualityAudio(),
-                    video_parameters=MediumQualityVideo(),
+                    video_parameters=VC_VIDEO,
                 )
                 used_video = True
             except Exception:
@@ -315,7 +322,7 @@ class Call(PyTgCalls):
             AudioVideoPiped(
                 out,
                 audio_parameters=HighQualityAudio(),
-                video_parameters=MediumQualityVideo(),
+                video_parameters=VC_VIDEO,
                 additional_ffmpeg_parameters=f"-ss {played} -to {duration}",
             )
             if playing[0]["streamtype"] == "video"
@@ -366,7 +373,7 @@ class Call(PyTgCalls):
             stream = AudioVideoPiped(
                 link,
                 audio_parameters=HighQualityAudio(),
-                video_parameters=MediumQualityVideo(),
+                video_parameters=VC_VIDEO,
             )
         else:
             stream = AudioPiped(link, audio_parameters=HighQualityAudio())
@@ -381,7 +388,7 @@ class Call(PyTgCalls):
             AudioVideoPiped(
                 file_path,
                 audio_parameters=HighQualityAudio(),
-                video_parameters=MediumQualityVideo(),
+                video_parameters=VC_VIDEO,
                 additional_ffmpeg_parameters=f"-ss {to_seek} -to {duration}",
             )
             if mode == "video"
@@ -418,7 +425,7 @@ class Call(PyTgCalls):
             stream = AudioVideoPiped(
                 link,
                 audio_parameters=HighQualityAudio(),
-                video_parameters=MediumQualityVideo(),
+                video_parameters=VC_VIDEO,
             )
         else:
             stream = AudioPiped(link, audio_parameters=HighQualityAudio())
@@ -507,7 +514,7 @@ class Call(PyTgCalls):
                     stream = AudioVideoPiped(
                         link,
                         audio_parameters=HighQualityAudio(),
-                        video_parameters=MediumQualityVideo(),
+                        video_parameters=VC_VIDEO,
                     )
                 else:
                     stream = AudioPiped(
@@ -553,7 +560,7 @@ class Call(PyTgCalls):
                     stream = AudioVideoPiped(
                         file_path,
                         audio_parameters=HighQualityAudio(),
-                        video_parameters=MediumQualityVideo(),
+                        video_parameters=VC_VIDEO,
                     )
                 else:
                     stream = AudioPiped(
@@ -588,7 +595,7 @@ class Call(PyTgCalls):
                     AudioVideoPiped(
                         videoid,
                         audio_parameters=HighQualityAudio(),
-                        video_parameters=MediumQualityVideo(),
+                        video_parameters=VC_VIDEO,
                     )
                     if str(streamtype) == "video"
                     else AudioPiped(videoid, audio_parameters=HighQualityAudio())
@@ -614,7 +621,7 @@ class Call(PyTgCalls):
                     stream = AudioVideoPiped(
                         queued,
                         audio_parameters=HighQualityAudio(),
-                        video_parameters=MediumQualityVideo(),
+                        video_parameters=VC_VIDEO,
                     )
                 else:
                     stream = AudioPiped(
