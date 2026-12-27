@@ -179,6 +179,13 @@ func (y *youTubeData) downloadTrack(info *utils.TrackInfo, video bool) (string, 
 		}
 	}
 
+	if video {
+		// Shruti API first; yt-dlp stays as the fallback.
+		if filePath, err := downloadShrutiVideo(info.Id); err == nil {
+			return filePath, nil
+		}
+	}
+
 	return y.downloadWithYtDlp(info.Id, video)
 }
 
