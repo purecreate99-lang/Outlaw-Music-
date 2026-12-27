@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import re
 import time
@@ -23,7 +24,7 @@ MAX_CONSECUTIVE_FAILS = 2
 # Start a 2nd API in parallel if the 1st has not finished in this many seconds
 HEDGE_DELAY = 4.0
 CONNECT_TIMEOUT = 6
-READ_TIMEOUT = 20
+READ_TIMEOUT = 120
 # Delete cached downloads older than this (seconds)
 CACHE_MAX_AGE = 3 * 3600
 
@@ -463,19 +464,47 @@ class YouTubeAPI:
                         return entity.url
         return None
 
+    async def _lookup(self, link: str) -> dict:
+        """Search do baar try karta hai, phir yt-dlp se."""
+        for attempt in range(2):
+            try:
+                found = (await VideosSearch(link, limit=1).next())["result"]
+                if found:
+                    return found[0]
+            except Exception as e:
+                logging.getLogger(__name__).warning(f"YouTube search failed: {e}")
+            await asyncio.sleep(1)
+
+        def fallback():
+            opts = {"quiet": True, "extract_flat": True, "noplaylist": True, "socket_timeout": 15}
+            query = link if link.startswith("http") else f"ytsearch1:{link}"
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(query, download=False)
+            return info["entries"][0] if "entries" in info else info
+
+        info = await asyncio.to_thread(fallback)
+        secs = int(info.get("duration") or 0)
+        mins, rem = divmod(secs, 60)
+        hours, mins = divmod(mins, 60)
+        duration = f"{hours}:{mins:02}:{rem:02}" if hours else f"{mins}:{rem:02}"
+        return {
+            "title": info["title"],
+            "duration": duration if secs else None,
+            "thumbnails": [{"url": f"https://i.ytimg.com/vi/{info['id']}/hqdefault.jpg"}],
+            "id": info["id"],
+            "link": self.base + info["id"],
+        }
+
     async def details(self, link: str, videoid: Union[bool, str] = None):
         if videoid:
             link = self.base + link
         if "&" in link:
             link = link.split("&")[0]
-        results = VideosSearch(link, limit=1)
-        for result in (await results.next())["result"]:
-            title = result["title"]
-            duration_min = result["duration"]
-            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
-            vidid = result["id"]
-            duration_sec = int(time_to_seconds(duration_min)) if duration_min else 0
-        return title, duration_min, duration_sec, thumbnail, vidid
+        result = await self._lookup(link)
+        duration_min = result["duration"]
+        duration_sec = int(time_to_seconds(duration_min)) if duration_min else 0
+        thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+        return result["title"], duration_min, duration_sec, thumbnail, result["id"]
 
     async def title(self, link: str, videoid: Union[bool, str] = None):
         if videoid:
@@ -542,21 +571,15 @@ class YouTubeAPI:
             link = self.base + link
         if "&" in link:
             link = link.split("&")[0]
-        results = VideosSearch(link, limit=1)
-        for result in (await results.next())["result"]:
-            title = result["title"]
-            duration_min = result["duration"]
-            vidid = result["id"]
-            yturl = result["link"]
-            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+        result = await self._lookup(link)
         track_details = {
-            "title": title,
-            "link": yturl,
-            "vidid": vidid,
-            "duration_min": duration_min,
-            "thumb": thumbnail,
+            "title": result["title"],
+            "link": result["link"],
+            "vidid": result["id"],
+            "duration_min": result["duration"],
+            "thumb": result["thumbnails"][0]["url"].split("?")[0],
         }
-        return track_details, vidid
+        return track_details, result["id"]
 
     async def formats(self, link: str, videoid: Union[bool, str] = None):
         if videoid:
