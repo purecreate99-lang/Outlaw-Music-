@@ -3,7 +3,7 @@
 if [ "${WEB_PLAYER:-true}" = "true" ] && command -v tgweb >/dev/null 2>&1; then
   (
     while true; do
-      tgweb
+      nice -n 10 tgweb  # low priority so VC audio gets the CPU first
       echo "[web-player] exited with code $?, restarting in 15s..."
       sleep 15
     done
