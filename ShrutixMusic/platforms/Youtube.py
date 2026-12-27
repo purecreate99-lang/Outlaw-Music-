@@ -466,16 +466,7 @@ class YouTubeAPI:
 
     async def _lookup(self, link: str) -> dict:
         """Search do baar try karta hai, phir yt-dlp se."""
-        for attempt in range(2):
-            try:
-                found = (await VideosSearch(link, limit=1).next())["result"]
-                if found:
-                    return found[0]
-            except Exception as e:
-                logging.getLogger(__name__).warning(f"YouTube search failed: {e}")
-            await asyncio.sleep(1)
-
-        # YouTube Music search (our API) usually copes with misspelled names
+        # Smart search on our API first, it copes with misspelled names
         if not link.startswith("http"):
             try:
                 data = await API_POOL.get_json("/search", {"q": link, "limit": 1})
@@ -491,6 +482,15 @@ class YouTubeAPI:
                     }
             except Exception as e:
                 logging.getLogger(__name__).warning(f"API search failed: {type(e).__name__}")
+
+        for attempt in range(2):
+            try:
+                found = (await VideosSearch(link, limit=1).next())["result"]
+                if found:
+                    return found[0]
+            except Exception as e:
+                logging.getLogger(__name__).warning(f"YouTube search failed: {e}")
+            await asyncio.sleep(1)
 
         def fallback():
             opts = {"quiet": True, "extract_flat": True, "noplaylist": True, "socket_timeout": 15}
