@@ -46,8 +46,8 @@ from ShrutixMusic.utils.stream.history import record_played
 from ShrutixMusic.utils.thumbnails import get_thumb
 from strings import get_string
 
-# VC video quality: set VC_QUALITY=480 in .env if the server lags at 720p.
-VC_VIDEO = MediumQualityVideo() if os.getenv("VC_QUALITY", "720") == "480" else HighQualityVideo()
+# VC video quality: 480p by default; set VC_QUALITY=720 if the server can handle it.
+VC_VIDEO = MediumQualityVideo() if os.getenv("VC_QUALITY", "480") == "480" else HighQualityVideo()
 
 autoend = {}
 counter = {}
