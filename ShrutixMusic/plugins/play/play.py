@@ -377,7 +377,8 @@ async def _play_flow(
             query = query.replace("-v", "")
         try:
             details, track_id = await YouTube.track(query)
-        except:
+        except Exception as e:
+            print(f"[play] track lookup failed for {query!r}: {type(e).__name__}: {e}")
             return await mystic.edit_text(_["play_3"])
         streamtype = "youtube"
     if str(playmode) == "Direct":
