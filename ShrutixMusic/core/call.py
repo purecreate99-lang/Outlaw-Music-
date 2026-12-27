@@ -5,20 +5,17 @@ from datetime import datetime, timedelta
 from typing import Union
 
 from pyrogram import Client
-from pytgcalls import PyTgCalls, StreamType
-from pytgcalls.exceptions import (
-    AlreadyJoinedError,
-    NoActiveGroupCall,
-    TelegramServerError,
+from ntgcalls import TelegramServerError
+from pytgcalls import PyTgCalls, filters
+from pytgcalls.exceptions import NoActiveGroupCall
+from pytgcalls.types import (
+    AudioQuality,
+    ChatUpdate,
+    GroupCallConfig,
+    MediaStream,
+    StreamEnded,
+    VideoQuality,
 )
-from pytgcalls.types import Update
-from pytgcalls.types.input_stream import AudioPiped, AudioVideoPiped
-from pytgcalls.types.input_stream.quality import (
-    HighQualityAudio,
-    HighQualityVideo,
-    MediumQualityVideo,
-)
-from pytgcalls.types.stream import StreamAudioEnded
 
 import config
 from ShrutixMusic import LOGGER, YouTube, nand
@@ -47,7 +44,23 @@ from ShrutixMusic.utils.thumbnails import get_thumb
 from strings import get_string
 
 # VC video quality: 480p by default; set VC_QUALITY=720 if the server can handle it.
-VC_VIDEO = MediumQualityVideo() if os.getenv("VC_QUALITY", "480") == "480" else HighQualityVideo()
+VC_VIDEO = VideoQuality.SD_480p if os.getenv("VC_QUALITY", "480") == "480" else VideoQuality.HD_720p
+
+
+def _stream(path, video=False, ffmpeg=None):
+    return MediaStream(
+        path,
+        audio_parameters=AudioQuality.HIGH,
+        video_parameters=VC_VIDEO,
+        video_flags=MediaStream.Flags.AUTO_DETECT if video else MediaStream.Flags.IGNORE,
+        ffmpeg_parameters=ffmpeg,
+    )
+
+
+async def _play(client, chat_id, stream):
+    # auto_start=False: voice chat band ho to NoActiveGroupCall aaye
+    await client.play(chat_id, stream, GroupCallConfig(auto_start=False))
+
 
 autoend = {}
 counter = {}
@@ -105,7 +118,7 @@ async def _silence_video_path():
     return path
 
 
-class Call(PyTgCalls):
+class Call:
     def __init__(self):
         self.userbot1 = Client(
             name="ShrutiXAss1",
@@ -113,50 +126,35 @@ class Call(PyTgCalls):
             api_hash=config.API_HASH,
             session_string=str(config.STRING1),
         )
-        self.one = PyTgCalls(
-            self.userbot1,
-            cache_duration=100,
-        )
+        self.one = PyTgCalls(self.userbot1)
         self.userbot2 = Client(
             name="ShrutiXAss2",
             api_id=config.API_ID,
             api_hash=config.API_HASH,
             session_string=str(config.STRING2),
         )
-        self.two = PyTgCalls(
-            self.userbot2,
-            cache_duration=100,
-        )
+        self.two = PyTgCalls(self.userbot2)
         self.userbot3 = Client(
             name="ShrutiXAss3",
             api_id=config.API_ID,
             api_hash=config.API_HASH,
             session_string=str(config.STRING3),
         )
-        self.three = PyTgCalls(
-            self.userbot3,
-            cache_duration=100,
-        )
+        self.three = PyTgCalls(self.userbot3)
         self.userbot4 = Client(
             name="ShrutiXAss4",
             api_id=config.API_ID,
             api_hash=config.API_HASH,
             session_string=str(config.STRING4),
         )
-        self.four = PyTgCalls(
-            self.userbot4,
-            cache_duration=100,
-        )
+        self.four = PyTgCalls(self.userbot4)
         self.userbot5 = Client(
             name="ShrutiXAss5",
             api_id=config.API_ID,
             api_hash=config.API_HASH,
             session_string=str(config.STRING5),
         )
-        self.five = PyTgCalls(
-            self.userbot5,
-            cache_duration=100,
-        )
+        self.five = PyTgCalls(self.userbot5)
         self._prejoin_tasks = {}
         self._prejoin_video = {}
         self._chat_locks = {}
@@ -170,15 +168,9 @@ class Call(PyTgCalls):
 
     async def _assistant_join(self, assistant, chat_id: int, stream, _):
         try:
-            await assistant.join_group_call(
-                chat_id,
-                stream,
-                stream_type=StreamType().pulse_stream,
-            )
+            await _play(assistant, chat_id, stream)
         except NoActiveGroupCall:
             raise AssistantErr(_["call_8"])
-        except AlreadyJoinedError:
-            raise AssistantErr(_["call_9"])
         except TelegramServerError:
             raise AssistantErr(_["call_10"])
 
@@ -189,16 +181,12 @@ class Call(PyTgCalls):
         if video:
             try:
                 video_path = await _silence_video_path()
-                stream = AudioVideoPiped(
-                    video_path,
-                    audio_parameters=HighQualityAudio(),
-                    video_parameters=VC_VIDEO,
-                )
+                stream = _stream(video_path, video=True)
                 used_video = True
             except Exception:
-                stream = AudioPiped(_silence_path(), audio_parameters=HighQualityAudio())
+                stream = _stream(_silence_path())
         else:
-            stream = AudioPiped(_silence_path(), audio_parameters=HighQualityAudio())
+            stream = _stream(_silence_path())
         self._prejoin_video[chat_id] = used_video
         await self._assistant_join(assistant, chat_id, stream, _)
 
@@ -227,50 +215,50 @@ class Call(PyTgCalls):
                 return
             try:
                 assistant = await group_assistant(self, chat_id)
-                await assistant.leave_group_call(chat_id)
+                await assistant.leave_call(chat_id)
             except Exception:
                 pass
 
     async def pause_stream(self, chat_id: int):
         assistant = await group_assistant(self, chat_id)
-        await assistant.pause_stream(chat_id)
+        await assistant.pause(chat_id)
 
     async def resume_stream(self, chat_id: int):
         assistant = await group_assistant(self, chat_id)
-        await assistant.resume_stream(chat_id)
+        await assistant.resume(chat_id)
 
     async def stop_stream(self, chat_id: int):
         assistant = await group_assistant(self, chat_id)
         try:
             await _clear_(chat_id)
-            await assistant.leave_group_call(chat_id)
+            await assistant.leave_call(chat_id)
         except:
             pass
 
     async def stop_stream_force(self, chat_id: int):
         try:
             if config.STRING1:
-                await self.one.leave_group_call(chat_id)
+                await self.one.leave_call(chat_id)
         except:
             pass
         try:
             if config.STRING2:
-                await self.two.leave_group_call(chat_id)
+                await self.two.leave_call(chat_id)
         except:
             pass
         try:
             if config.STRING3:
-                await self.three.leave_group_call(chat_id)
+                await self.three.leave_call(chat_id)
         except:
             pass
         try:
             if config.STRING4:
-                await self.four.leave_group_call(chat_id)
+                await self.four.leave_call(chat_id)
         except:
             pass
         try:
             if config.STRING5:
-                await self.five.leave_group_call(chat_id)
+                await self.five.leave_call(chat_id)
         except:
             pass
         try:
@@ -319,21 +307,12 @@ class Call(PyTgCalls):
         played, con_seconds = speed_converter(playing[0]["played"], speed)
         duration = seconds_to_min(dur)
         stream = (
-            AudioVideoPiped(
-                out,
-                audio_parameters=HighQualityAudio(),
-                video_parameters=VC_VIDEO,
-                additional_ffmpeg_parameters=f"-ss {played} -to {duration}",
-            )
+            _stream(out, video=True, ffmpeg=f"-ss {played} -to {duration}")
             if playing[0]["streamtype"] == "video"
-            else AudioPiped(
-                out,
-                audio_parameters=HighQualityAudio(),
-                additional_ffmpeg_parameters=f"-ss {played} -to {duration}",
-            )
+            else _stream(out, ffmpeg=f"-ss {played} -to {duration}")
         )
         if str(db[chat_id][0]["file"]) == str(file_path):
-            await assistant.change_stream(chat_id, stream)
+            await _play(assistant, chat_id, stream)
         else:
             raise AssistantErr("Umm")
         if str(db[chat_id][0]["file"]) == str(file_path):
@@ -357,7 +336,7 @@ class Call(PyTgCalls):
         await remove_active_video_chat(chat_id)
         await remove_active_chat(chat_id)
         try:
-            await assistant.leave_group_call(chat_id)
+            await assistant.leave_call(chat_id)
         except:
             pass
 
@@ -370,45 +349,25 @@ class Call(PyTgCalls):
     ):
         assistant = await group_assistant(self, chat_id)
         if video:
-            stream = AudioVideoPiped(
-                link,
-                audio_parameters=HighQualityAudio(),
-                video_parameters=VC_VIDEO,
-            )
+            stream = _stream(link, video=True)
         else:
-            stream = AudioPiped(link, audio_parameters=HighQualityAudio())
-        await assistant.change_stream(
-            chat_id,
-            stream,
-        )
+            stream = _stream(link)
+        await _play(assistant, chat_id, stream)
 
     async def seek_stream(self, chat_id, file_path, to_seek, duration, mode):
         assistant = await group_assistant(self, chat_id)
         stream = (
-            AudioVideoPiped(
-                file_path,
-                audio_parameters=HighQualityAudio(),
-                video_parameters=VC_VIDEO,
-                additional_ffmpeg_parameters=f"-ss {to_seek} -to {duration}",
-            )
+            _stream(file_path, video=True, ffmpeg=f"-ss {to_seek} -to {duration}")
             if mode == "video"
-            else AudioPiped(
-                file_path,
-                audio_parameters=HighQualityAudio(),
-                additional_ffmpeg_parameters=f"-ss {to_seek} -to {duration}",
-            )
+            else _stream(file_path, ffmpeg=f"-ss {to_seek} -to {duration}")
         )
-        await assistant.change_stream(chat_id, stream)
+        await _play(assistant, chat_id, stream)
 
     async def stream_call(self, link):
         assistant = await group_assistant(self, config.LOGGER_ID)
-        await assistant.join_group_call(
-            config.LOGGER_ID,
-            AudioVideoPiped(link),
-            stream_type=StreamType().pulse_stream,
-        )
+        await assistant.play(config.LOGGER_ID, _stream(link, video=True))
         await asyncio.sleep(0.2)
-        await assistant.leave_group_call(config.LOGGER_ID)
+        await assistant.leave_call(config.LOGGER_ID)
 
     async def join_call(
         self,
@@ -422,13 +381,9 @@ class Call(PyTgCalls):
         language = await get_lang(chat_id)
         _ = get_string(language)
         if video:
-            stream = AudioVideoPiped(
-                link,
-                audio_parameters=HighQualityAudio(),
-                video_parameters=VC_VIDEO,
-            )
+            stream = _stream(link, video=True)
         else:
-            stream = AudioPiped(link, audio_parameters=HighQualityAudio())
+            stream = _stream(link)
         joined = False
         task = self._prejoin_tasks.pop(chat_id, None)
         if task is not None:
@@ -436,16 +391,16 @@ class Call(PyTgCalls):
             prejoin_was_video = self._prejoin_video.pop(chat_id, False)
             if bool(video) == prejoin_was_video:
                 try:
-                    await assistant.change_stream(chat_id, stream)
+                    await _play(assistant, chat_id, stream)
                     joined = True
                 except Exception:
                     try:
-                        await assistant.leave_group_call(chat_id)
+                        await assistant.leave_call(chat_id)
                     except Exception:
                         pass
             else:
                 try:
-                    await assistant.leave_group_call(chat_id)
+                    await assistant.leave_call(chat_id)
                 except Exception:
                     pass
         if not joined:
@@ -475,11 +430,11 @@ class Call(PyTgCalls):
                 if await try_autoplay(chat_id, popped):
                     return
                 await _clear_(chat_id)
-                return await client.leave_group_call(chat_id)
+                return await client.leave_call(chat_id)
         except:
             try:
                 await _clear_(chat_id)
-                return await client.leave_group_call(chat_id)
+                return await client.leave_call(chat_id)
             except:
                 return
         else:
@@ -511,18 +466,11 @@ class Call(PyTgCalls):
                         text=_["call_6"],
                     )
                 if video:
-                    stream = AudioVideoPiped(
-                        link,
-                        audio_parameters=HighQualityAudio(),
-                        video_parameters=VC_VIDEO,
-                    )
+                    stream = _stream(link, video=True)
                 else:
-                    stream = AudioPiped(
-                        link,
-                        audio_parameters=HighQualityAudio(),
-                    )
+                    stream = _stream(link)
                 try:
-                    await client.change_stream(chat_id, stream)
+                    await _play(client, chat_id, stream)
                 except Exception:
                     return await nand.send_message(
                         original_chat_id,
@@ -557,18 +505,11 @@ class Call(PyTgCalls):
                         _["call_6"], disable_web_page_preview=True
                     )
                 if video:
-                    stream = AudioVideoPiped(
-                        file_path,
-                        audio_parameters=HighQualityAudio(),
-                        video_parameters=VC_VIDEO,
-                    )
+                    stream = _stream(file_path, video=True)
                 else:
-                    stream = AudioPiped(
-                        file_path,
-                        audio_parameters=HighQualityAudio(),
-                    )
+                    stream = _stream(file_path)
                 try:
-                    await client.change_stream(chat_id, stream)
+                    await _play(client, chat_id, stream)
                 except:
                     return await nand.send_message(
                         original_chat_id,
@@ -592,16 +533,12 @@ class Call(PyTgCalls):
                 db[chat_id][0]["markup"] = "stream"
             elif "index_" in queued:
                 stream = (
-                    AudioVideoPiped(
-                        videoid,
-                        audio_parameters=HighQualityAudio(),
-                        video_parameters=VC_VIDEO,
-                    )
+                    _stream(videoid, video=True)
                     if str(streamtype) == "video"
-                    else AudioPiped(videoid, audio_parameters=HighQualityAudio())
+                    else _stream(videoid)
                 )
                 try:
-                    await client.change_stream(chat_id, stream)
+                    await _play(client, chat_id, stream)
                 except:
                     return await nand.send_message(
                         original_chat_id,
@@ -618,18 +555,11 @@ class Call(PyTgCalls):
                 db[chat_id][0]["markup"] = "tg"
             else:
                 if video:
-                    stream = AudioVideoPiped(
-                        queued,
-                        audio_parameters=HighQualityAudio(),
-                        video_parameters=VC_VIDEO,
-                    )
+                    stream = _stream(queued, video=True)
                 else:
-                    stream = AudioPiped(
-                        queued,
-                        audio_parameters=HighQualityAudio(),
-                    )
+                    stream = _stream(queued)
                 try:
-                    await client.change_stream(chat_id, stream)
+                    await _play(client, chat_id, stream)
                 except:
                     return await nand.send_message(
                         original_chat_id,
@@ -681,15 +611,15 @@ class Call(PyTgCalls):
     async def ping(self):
         pings = []
         if config.STRING1:
-            pings.append(await self.one.ping)
+            pings.append(self.one.ping)
         if config.STRING2:
-            pings.append(await self.two.ping)
+            pings.append(self.two.ping)
         if config.STRING3:
-            pings.append(await self.three.ping)
+            pings.append(self.three.ping)
         if config.STRING4:
-            pings.append(await self.four.ping)
+            pings.append(self.four.ping)
         if config.STRING5:
-            pings.append(await self.five.ping)
+            pings.append(self.five.ping)
         return str(round(sum(pings) / len(pings), 3))
 
     async def start(self):
@@ -706,35 +636,20 @@ class Call(PyTgCalls):
             await self.five.start()
 
     async def decorators(self):
-        @self.one.on_kicked()
-        @self.two.on_kicked()
-        @self.three.on_kicked()
-        @self.four.on_kicked()
-        @self.five.on_kicked()
-        @self.one.on_closed_voice_chat()
-        @self.two.on_closed_voice_chat()
-        @self.three.on_closed_voice_chat()
-        @self.four.on_closed_voice_chat()
-        @self.five.on_closed_voice_chat()
-        @self.one.on_left()
-        @self.two.on_left()
-        @self.three.on_left()
-        @self.four.on_left()
-        @self.five.on_left()
-        async def stream_services_handler(_, chat_id: int):
-            await self.stop_stream(chat_id)
+        async def left_handler(_, update: ChatUpdate):
+            await self.stop_stream(update.chat_id)
 
-        @self.one.on_stream_end()
-        @self.two.on_stream_end()
-        @self.three.on_stream_end()
-        @self.four.on_stream_end()
-        @self.five.on_stream_end()
-        async def stream_end_handler1(client, update: Update):
-            if not isinstance(update, StreamAudioEnded):
+        async def stream_end_handler(client, update: StreamEnded):
+            # video stream khatam hone par audio wala event bhi aata hai
+            if update.stream_type != StreamEnded.Type.AUDIO:
                 return
             if update.chat_id in self._prejoin_tasks:
                 return
             await self.change_stream(client, update.chat_id)
+
+        for client in (self.one, self.two, self.three, self.four, self.five):
+            client.on_update(filters.chat_update(ChatUpdate.Status.LEFT_CALL))(left_handler)
+            client.on_update(filters.stream_end())(stream_end_handler)
 
 
 Shruti = Call()
