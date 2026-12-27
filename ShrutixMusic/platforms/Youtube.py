@@ -475,6 +475,23 @@ class YouTubeAPI:
                 logging.getLogger(__name__).warning(f"YouTube search failed: {e}")
             await asyncio.sleep(1)
 
+        # YouTube Music search (our API) usually copes with misspelled names
+        if not link.startswith("http"):
+            try:
+                data = await API_POOL.get_json("/search", {"q": link, "limit": 1})
+                if data and data.get("results"):
+                    song = data["results"][0]
+                    mins, rem = divmod(int(song.get("duration") or 0), 60)
+                    return {
+                        "title": song["title"],
+                        "duration": f"{mins}:{rem:02}" if mins or rem else None,
+                        "thumbnails": [{"url": f"https://i.ytimg.com/vi/{song['video_id']}/hqdefault.jpg"}],
+                        "id": song["video_id"],
+                        "link": self.base + song["video_id"],
+                    }
+            except Exception as e:
+                logging.getLogger(__name__).warning(f"API search failed: {type(e).__name__}")
+
         def fallback():
             opts = {"quiet": True, "extract_flat": True, "noplaylist": True, "socket_timeout": 15}
             query = link if link.startswith("http") else f"ytsearch1:{link}"
