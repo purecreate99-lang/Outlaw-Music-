@@ -61,6 +61,13 @@ async def helper_private(
         language = await get_lang(chat_id)
         _ = get_string(language)
         keyboard = help_pannel(_, True, 1)
+        if getattr(update.message, "rich_message", None):
+            # a rich home screen is replaced by a normal help message
+            await client.send_photo(
+                chat_id, START_IMG_URL,
+                caption=_["help_1"].format(SUPPORT_CHAT), reply_markup=keyboard,
+            )
+            return await update.message.delete()
         await update.edit_message_text(
             _["help_1"].format(SUPPORT_CHAT), reply_markup=keyboard
         )

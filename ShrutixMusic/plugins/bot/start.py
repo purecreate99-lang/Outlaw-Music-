@@ -1,4 +1,3 @@
-import asyncio
 import random
 import time
 
@@ -21,7 +20,8 @@ from ShrutixMusic.utils.database import (
 )
 from ShrutixMusic.utils.decorators.language import LanguageStart
 from ShrutixMusic.utils.formatters import get_readable_time
-from ShrutixMusic.utils.inline import help_pannel, private_panel, start_panel
+from ShrutixMusic.utils.home import send_home, stop_colors
+from ShrutixMusic.utils.inline import help_pannel, start_panel
 from config import BANNED_USERS
 from strings import get_string
 
@@ -33,34 +33,11 @@ MESSAGE_EFFECTS = [
 ]
 
 
-COLOR_DELAY = 3.5  # seconds between colour changes
-COLOR_CHANGES = 17  # about one minute; endless edits get the bot rate limited
-_color_tasks = {}
-
-
-async def _rotate_colors(sent: Message, _):
-    try:
-        for step in range(1, COLOR_CHANGES + 1):
-            await asyncio.sleep(COLOR_DELAY)
-            await sent.edit_reply_markup(InlineKeyboardMarkup(private_panel(_, step)))
-    except Exception:  # deleted message or flood wait: just stop
-        pass
-    finally:
-        if _color_tasks.get(sent.chat.id, (None,))[0] == sent.id:
-            _color_tasks.pop(sent.chat.id, None)
-
-
-def _stop_colors(chat_id: int, message_id: int = None):
-    current = _color_tasks.get(chat_id)
-    if current and message_id in (None, current[0]):
-        _color_tasks.pop(chat_id)[1].cancel()
-
-
 # A tap changes the message (e.g. to the help menu), so stop recolouring it first
 @nand.on_callback_query(group=-5)
 async def stop_colors_on_tap(client, query):
     if query.message:
-        _stop_colors(query.message.chat.id, query.message.id)
+        stop_colors(query.message.chat.id, query.message.id)
 
 
 @nand.on_message(filters.command(["start"]) & filters.private & ~BANNED_USERS)
@@ -123,15 +100,15 @@ async def start_pm(client, message: Message, _):
                 text=f"{message.from_user.mention} ᴊᴜsᴛ sᴛᴀʀᴛᴇᴅ ᴛʜᴇ ʙᴏᴛ ᴛᴏ ᴄʜᴇᴄᴋ <b>ᴛʀᴀᴄᴋ ɪɴғᴏʀᴍᴀᴛɪᴏɴ</b>.\n\n<b>ᴜsᴇʀ ɪᴅ :</b> <code>{message.from_user.id}</code>\n<b>ᴜsᴇʀɴᴀᴍᴇ :</b> @{message.from_user.username}",
             )
         return
-    out = private_panel(_)
-    sent = await message.reply_photo(
-        photo=config.START_IMG_URL,
-        caption=_["start_2"].format(message.from_user.mention, nand.mention),
-        reply_markup=InlineKeyboardMarkup(out),
-        effect_id=effect_id,
-    )
-    _stop_colors(message.chat.id)
-    _color_tasks[message.chat.id] = (sent.id, asyncio.create_task(_rotate_colors(sent, _)))
+    try:
+        await send_home(message.chat.id, message.from_user, effect_id=effect_id)
+    except Exception as e:  # fall back to a normal photo message
+        print(f"[home] rich message failed: {type(e).__name__}: {e}")
+        await message.reply_photo(
+            photo=config.START_IMG_URL,
+            caption=_["start_2"].format(message.from_user.mention, nand.mention),
+            reply_markup=help_pannel(_, True, 1),
+        )
     if await is_on_off(2):
         return await nand.send_message(
             chat_id=config.LOGGER_ID,

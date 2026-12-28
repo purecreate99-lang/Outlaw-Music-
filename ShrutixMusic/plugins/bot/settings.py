@@ -33,7 +33,7 @@ from ShrutixMusic.utils.inline.settings import (
     setting_markup,
     vote_mode_markup,
 )
-from ShrutixMusic.utils.inline.start import private_panel
+from ShrutixMusic.utils.home import send_home
 from config import BANNED_USERS, OWNER_ID
 
 
@@ -75,13 +75,8 @@ async def settings_back_markup(client, CallbackQuery: CallbackQuery, _):
     except:
         pass
     if CallbackQuery.message.chat.type == ChatType.PRIVATE:
-        await nand.resolve_peer(OWNER_ID)
-        OWNER = OWNER_ID
-        buttons = private_panel(_)
-        return await CallbackQuery.edit_message_text(
-            _["start_2"].format(CallbackQuery.from_user.mention, nand.mention),
-            reply_markup=InlineKeyboardMarkup(buttons),
-        )
+        await send_home(CallbackQuery.message.chat.id, CallbackQuery.from_user)
+        return await CallbackQuery.message.delete()
     else:
         buttons = setting_markup(_)
         return await CallbackQuery.edit_message_reply_markup(
