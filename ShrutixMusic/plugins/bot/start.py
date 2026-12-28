@@ -20,7 +20,7 @@ from ShrutixMusic.utils.database import (
 )
 from ShrutixMusic.utils.decorators.language import LanguageStart
 from ShrutixMusic.utils.formatters import get_readable_time
-from ShrutixMusic.utils.home import send_home, stop_colors
+from ShrutixMusic.utils.home import send_help, send_home, stop_colors
 from ShrutixMusic.utils.inline import help_pannel, start_panel
 from config import BANNED_USERS
 from strings import get_string
@@ -47,13 +47,7 @@ async def start_pm(client, message: Message, _):
     effect_id = random.choice(MESSAGE_EFFECTS)
     name = message.text.split(None, 1)[1] if len(message.text.split()) > 1 else ""
     if name[0:4] == "help":
-        keyboard = help_pannel(_)
-        return await message.reply_photo(
-            photo=config.START_IMG_URL,
-            caption=_["help_1"].format(config.SUPPORT_CHAT),
-            reply_markup=keyboard,
-            effect_id=effect_id,
-        )
+        return await send_help(message.chat.id, _, effect_id=effect_id)
     if name[0:3] == "sud":
         await sudoers_list(client=client, message=message, _=_)
         if await is_on_off(2):

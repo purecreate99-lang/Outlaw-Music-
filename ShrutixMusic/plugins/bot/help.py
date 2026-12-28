@@ -4,11 +4,11 @@ from typing import Union
 from pyrogram import filters, types
 from pyrogram.types import InlineKeyboardMarkup, Message
 from ShrutixMusic import nand
-from ShrutixMusic.utils import help_pannel
+from ShrutixMusic.utils.home import help_message, send_help, show, topic_message
 from ShrutixMusic.utils.database import get_lang
 from ShrutixMusic.utils.decorators.language import LanguageStart, languageCB
-from ShrutixMusic.utils.inline.help import help_back_markup, private_help_panel
-from config import BANNED_USERS, START_IMG_URL, SUPPORT_CHAT
+from ShrutixMusic.utils.inline.help import private_help_panel
+from config import BANNED_USERS
 from strings import get_string, helpers
 
 MESSAGE_EFFECTS = [
@@ -57,20 +57,8 @@ async def helper_private(
             await update.answer()
         except:
             pass
-        chat_id = update.message.chat.id
-        language = await get_lang(chat_id)
-        _ = get_string(language)
-        keyboard = help_pannel(_, True, 1)
-        if getattr(update.message, "rich_message", None):
-            # a rich home screen is replaced by a normal help message
-            await client.send_photo(
-                chat_id, START_IMG_URL,
-                caption=_["help_1"].format(SUPPORT_CHAT), reply_markup=keyboard,
-            )
-            return await update.message.delete()
-        await update.edit_message_text(
-            _["help_1"].format(SUPPORT_CHAT), reply_markup=keyboard
-        )
+        _ = get_string(await get_lang(update.message.chat.id))
+        await show(update.message, help_message(_, 1), lambda step: help_message(_, 1, step))
     else:
         try:
             await update.delete()
@@ -78,13 +66,7 @@ async def helper_private(
             pass
         language = await get_lang(update.chat.id)
         _ = get_string(language)
-        keyboard = help_pannel(_, None, 1)
-        await update.reply_photo(
-            photo=START_IMG_URL,
-            caption=_["help_1"].format(SUPPORT_CHAT),
-            reply_markup=keyboard,
-            effect_id=random.choice(MESSAGE_EFFECTS),
-        )
+        await send_help(update.chat.id, _, effect_id=random.choice(MESSAGE_EFFECTS))
 
 
 @nand.on_message(filters.command(["help"]) & filters.group & ~BANNED_USERS)
@@ -97,14 +79,8 @@ async def help_com_group(client, message: Message, _):
 @nand.on_callback_query(filters.regex("help_page") & ~BANNED_USERS)
 @languageCB
 async def help_page_cb(client, CallbackQuery, _):
-    parts = CallbackQuery.data.split()
-    page = int(parts[1])
-    sf = parts[2] if len(parts) > 2 else "0"
-    START = sf == "1"
-    keyboard = help_pannel(_, START, page)
-    await CallbackQuery.edit_message_text(
-        _["help_1"].format(SUPPORT_CHAT), reply_markup=keyboard
-    )
+    page = int(CallbackQuery.data.split()[1])
+    await show(CallbackQuery.message, help_message(_, page), lambda step: help_message(_, page, step))
 
 
 @nand.on_callback_query(filters.regex("help_callback") & ~BANNED_USERS)
@@ -112,8 +88,4 @@ async def help_page_cb(client, CallbackQuery, _):
 async def helper_cb(client, CallbackQuery, _):
     parts = CallbackQuery.data.strip().split()
     cb = parts[1]
-    sf = parts[2] if len(parts) > 2 else "0"
-    START = sf == "1"
-    page = _topic_page(cb)
-    keyboard = help_back_markup(_, page, START)
-    await CallbackQuery.edit_message_text(HELP_TOPICS[cb], reply_markup=keyboard)
+    await show(CallbackQuery.message, topic_message(HELP_TOPICS[cb], _topic_page(cb)))
