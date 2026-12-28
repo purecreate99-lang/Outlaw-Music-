@@ -38,41 +38,16 @@ def start_panel(_):
     return buttons
 
 
-def private_panel(_):
-    s = _random_styles(5, random.choice((0, 1, 1, 2, 2)))
-    buttons = [
+def private_panel(_, step=None):
+    colors = (ButtonStyle.SUCCESS, ButtonStyle.PRIMARY, ButtonStyle.DANGER)
+    if step is None:
+        step = 0
+    add, links, helper = (colors[(step + i) % 3] for i in range(3))
+    return [
+        [InlineKeyboardButton(text=_["S_B_3"], url=f"https://t.me/{nand.username}?startgroup=true", style=add)],
         [
-            InlineKeyboardButton(
-                text=_["S_B_3"],
-                url=f"https://t.me/{nand.username}?startgroup=true",
-                style=s[0],
-            )
+            InlineKeyboardButton(text=_["S_B_2"], url=config.SUPPORT_CHAT, style=links),
+            InlineKeyboardButton(text=_["S_B_6"], url=config.SUPPORT_CHANNEL, style=links),
         ],
-        [
-            InlineKeyboardButton(
-                text=_["S_B_4"],
-                callback_data="settings_back_helper",
-                style=s[1],
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                text=_["S_B_6"],
-                url=config.SUPPORT_CHANNEL,
-                style=s[2],
-            ),
-            InlineKeyboardButton(
-                text=_["S_B_2"],
-                url=config.SUPPORT_CHAT,
-                style=s[3],
-            ),
-        ],
-        [
-            InlineKeyboardButton(
-                text=_["S_B_5"],
-                user_id=config.OWNER_ID,
-                style=s[4],
-            ),
-        ],
+        [InlineKeyboardButton(text=_["S_B_4"], callback_data="settings_back_helper", style=helper)],
     ]
-    return buttons
