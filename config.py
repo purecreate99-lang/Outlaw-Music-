@@ -92,7 +92,7 @@ confirmer = {}
 
 START_IMG_URL = getenv(
     "START_IMG_URL",
-    "https://i.postimg.cc/sfTNHGTh/file-00000000c90481f5b5be7c1b86c63977.png"
+    "https://ik.imagekit.io/klirlaxnf/51508_processed.jpg"
 )
 
 PING_IMG_URL = getenv(
